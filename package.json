@@ -1,0 +1,35 @@
+{
+  "name": "kidlearn",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "backend:start": "docker compose up -d --remove-orphans db",
+    "build": "next build",
+    "db:import-primary": "node --env-file=.env scripts/import-primary-characters.mjs",
+    "start": "next start",
+    "test:node": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
+    "@tesseract.js-data/chi_sim": "^1.0.0",
+    "hanzi-writer": "^3.7.3",
+    "hanzi-writer-data": "^2.0.1",
+    "mysql2": "^3.14.3",
+    "next": "^15.4.4",
+    "pinyin-pro": "^3.27.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "typescript": "^5.8.3"
+  },
+  "overrides": {
+    "postcss": "^8.5.18",
+    "sharp": "^0.35.0"
+  }
+}

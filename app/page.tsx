@@ -1,0 +1,982 @@
+"use client";
+
+import {
+  ArrowClockwise,
+  BookOpenText,
+  Camera,
+  CaretDown,
+  Check,
+  ImageSquare,
+  Leaf,
+  MagnifyingGlass,
+  Play,
+  Plus,
+  SpeakerHigh,
+  Sparkle,
+  X,
+} from "@phosphor-icons/react";
+import {
+  ChangeEvent,
+  PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { CharacterRecord } from "@/lib/characters";
+import { extractUniqueCharacters, matchesCharacterSearch } from "@/lib/characters";
+import { StrokeOrder } from "@/components/StrokeOrder";
+import { WritingPractice } from "@/components/WritingPractice";
+
+type View = "today" | "scan" | "library";
+type Stats = { total: number; mastered: number; due: number };
+type LoadState = "idle" | "loading" | "ready" | "error";
+
+const EMPTY_STATS: Stats = { total: 0, mastered: 0, due: 0 };
+
+let preferredMandarinVoice: SpeechSynthesisVoice | null = null;
+
+function chooseMandarinVoice(voices: SpeechSynthesisVoice[]) {
+  const naturalVoiceNames = [
+    "natural",
+    "xiaoxiao",
+    "xiaoyi",
+    "yunxi",
+    "yunyang",
+    "tingting",
+    "ting-ting",
+    "yaoyao",
+    "普通话",
+  ];
+
+  const scored = voices
+    .filter((voice) => /^(zh|cmn)(-|_)/i.test(voice.lang))
+    .map((voice) => {
+      const language = voice.lang.toLowerCase().replace("_", "-");
+      const name = voice.name.toLowerCase();
+      let score = 0;
+
+      if (language === "zh-cn" || language === "zh-hans-cn") score += 100;
+      else if (language.includes("hans")) score += 70;
+      else if (language.startsWith("zh")) score += 40;
+      if (naturalVoiceNames.some((keyword) => name.includes(keyword))) score += 30;
+      if (voice.default) score += 8;
+      if (voice.localService) score += 3;
+
+      return { voice, score };
+    })
+    .sort((left, right) => right.score - left.score);
+
+  return scored[0]?.voice ?? null;
+}
+
+function refreshMandarinVoice() {
+  if (!("speechSynthesis" in window)) return;
+  preferredMandarinVoice = chooseMandarinVoice(window.speechSynthesis.getVoices());
+}
+
+function speak(text: string) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "zh-CN";
+  const voice =
+    preferredMandarinVoice ??
+    chooseMandarinVoice(window.speechSynthesis.getVoices());
+  if (voice) {
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
+  }
+  utterance.rate = 0.9;
+  utterance.pitch = 1.02;
+  utterance.volume = 1;
+  window.speechSynthesis.speak(utterance);
+}
+
+async function prepareImage(file: File) {
+  const bitmap = await createImageBitmap(file);
+  const maxSide = 1800;
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const width = Math.round(bitmap.width * scale);
+  const height = Math.round(bitmap.height * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d", { alpha: false });
+  if (!context) throw new Error("Canvas is unavailable");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, width, height);
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("Image conversion failed"))),
+      "image/jpeg",
+      0.86,
+    );
+  });
+}
+
+export default function Home() {
+  const [view, setView] = useState<View>("today");
+  const [characters, setCharacters] = useState<CharacterRecord[]>([]);
+  const [stats, setStats] = useState<Stats>(EMPTY_STATS);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [message, setMessage] = useState("");
+  const [query, setQuery] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [ocrText, setOcrText] = useState("");
+  const [ocrProgress, setOcrProgress] = useState(0);
+  const [ocrState, setOcrState] = useState<LoadState>("idle");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualText, setManualText] = useState("");
+  const [manualSaving, setManualSaving] = useState(false);
+  const [detailIndex, setDetailIndex] = useState<number | null>(null);
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
+    new Set(),
+  );
+  const [cardDrag, setCardDrag] = useState(0);
+  const [cardMotion, setCardMotion] = useState<"" | "swipe-left" | "swipe-right">("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const cardDragStartRef = useRef<number | null>(null);
+
+  const loadCharacters = useCallback(async () => {
+    setLoadState("loading");
+    try {
+      const response = await fetch("/api/characters", { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message);
+      setCharacters(payload.characters);
+      setStats(payload.stats);
+      setLoadState("ready");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "读取识字库失败。");
+      setLoadState("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCharacters();
+  }, [loadCharacters]);
+
+  useEffect(() => {
+    if (!("speechSynthesis" in window)) return;
+    refreshMandarinVoice();
+    window.speechSynthesis.addEventListener("voiceschanged", refreshMandarinVoice);
+    return () => {
+      window.speechSynthesis.removeEventListener("voiceschanged", refreshMandarinVoice);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (detailIndex === null) return;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDetailIndex(null);
+    };
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [detailIndex]);
+
+  useEffect(() => {
+    if (detailIndex === null) return;
+    const character = characters[detailIndex]?.character;
+    if (character) speak(character);
+  }, [characters, detailIndex]);
+
+  useEffect(() => {
+    return () => {
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+    };
+  }, [imageUrl]);
+
+  const dueCharacters = useMemo(
+    () =>
+      characters.filter(
+        (item) => new Date(item.nextReviewAt).getTime() <= Date.now(),
+      ),
+    [characters],
+  );
+
+  const filteredCharacters = useMemo(() => {
+    if (!query.trim()) return characters;
+    return characters.filter((item) => matchesCharacterSearch(item, query));
+  }, [characters, query]);
+
+  const groupedCharacters = useMemo(() => {
+    const groups = new Map<string, CharacterRecord[]>();
+
+    for (const item of filteredCharacters) {
+      const category = item.sourceText.trim() || "未分类";
+      const categoryCharacters = groups.get(category);
+      if (categoryCharacters) {
+        categoryCharacters.push(item);
+      } else {
+        groups.set(category, [item]);
+      }
+    }
+
+    return Array.from(groups, ([category, items]) => ({ category, items }));
+  }, [filteredCharacters]);
+
+  useEffect(() => {
+    if (!groupedCharacters.length) return;
+
+    setExpandedCategories((current) => {
+      const next = new Set(current);
+      if (!next.size) next.add(groupedCharacters[0].category);
+      if (query.trim()) {
+        groupedCharacters.forEach(({ category }) => next.add(category));
+      }
+      return next;
+    });
+  }, [groupedCharacters, query]);
+
+  const recognizedCharacters = useMemo(
+    () => extractUniqueCharacters(ocrText),
+    [ocrText],
+  );
+
+  const manualCharacters = useMemo(
+    () => extractUniqueCharacters(manualText).slice(0, 80),
+    [manualText],
+  );
+
+  async function handleImage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setMessage("请选择照片文件。");
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setMessage("照片太大，请选择 15MB 以内的图片。");
+      return;
+    }
+
+    setMessage("");
+    setOcrState("loading");
+    setOcrProgress(0.03);
+    setOcrText("");
+    setSelected(new Set());
+
+    try {
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+      const prepared = await prepareImage(file);
+      const nextUrl = URL.createObjectURL(prepared);
+      setImageUrl(nextUrl);
+      const { createWorker } = await import("tesseract.js");
+      const worker = await createWorker("chi_sim", 1, {
+        workerPath: "/ocr-assets/worker.min.js",
+        corePath: "/ocr-assets/core",
+        langPath: "/ocr-assets/lang",
+        logger: (event) => {
+          if (typeof event.progress === "number") {
+            setOcrProgress(event.progress);
+          }
+        },
+      });
+      let result;
+      try {
+        result = await worker.recognize(prepared);
+      } finally {
+        await worker.terminate();
+      }
+      const text = result.data.text.trim();
+      const found = extractUniqueCharacters(text);
+      setOcrText(text);
+      setSelected(new Set(found));
+      setOcrState("ready");
+      if (!found.length) {
+        setMessage("没有识别到汉字。可以换一张更清晰、文字更大的照片。");
+      }
+    } catch (error) {
+      console.error(error);
+      setOcrState("error");
+      const detail = error instanceof Error ? error.message : String(error);
+      const assetLoadFailed = /fetch|network|importScripts|load.*script|ocr-assets/i.test(detail);
+      setMessage(
+        assetLoadFailed
+          ? "识别组件加载失败，请刷新页面后重试。"
+          : "这张图片识别失败，请换一张清晰、文字更大的图片。",
+      );
+    }
+  }
+
+  function toggleCharacter(character: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(character)) next.delete(character);
+      else next.add(character);
+      return next;
+    });
+  }
+
+  function resetScan(clearMessage = true) {
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+    setImageUrl("");
+    setOcrText("");
+    setSelected(new Set());
+    setOcrState("idle");
+    setOcrProgress(0);
+    if (clearMessage) setMessage("");
+  }
+
+  async function saveSelected() {
+    if (!selected.size) {
+      setMessage("请先选择要加入识字库的字。");
+      return;
+    }
+    setLoadState("loading");
+    try {
+      const response = await fetch("/api/characters", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          characters: Array.from(selected),
+          sourceText: ocrText,
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message);
+      await loadCharacters();
+      resetScan(false);
+      setMessage(
+        payload.added
+          ? `已经收好 ${payload.added} 个新字。`
+          : "这些字已经在识字库里了。",
+      );
+      setView("library");
+    } catch (error) {
+      setLoadState("error");
+      setMessage(error instanceof Error ? error.message : "保存失败。");
+    }
+  }
+
+  async function saveManualCharacters() {
+    if (!manualCharacters.length) {
+      setMessage("请输入至少一个汉字。");
+      return;
+    }
+
+    setManualSaving(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/characters", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          characters: manualCharacters,
+          sourceText: manualText.trim(),
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message);
+
+      await loadCharacters();
+      setManualText("");
+      setManualOpen(false);
+      setMessage(
+        payload.added
+          ? `已经手动添加 ${payload.added} 个新字。`
+          : "这些字已经在识字库里了。",
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "手动添加失败。");
+    } finally {
+      setManualSaving(false);
+    }
+  }
+
+  async function review(item: CharacterRecord, result: "again" | "know") {
+    try {
+      const response = await fetch(`/api/characters/${item.id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ result }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message);
+      await loadCharacters();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "复习结果保存失败。");
+    }
+  }
+
+  function openCharacterCard(item: CharacterRecord) {
+    const index = characters.findIndex((character) => character.id === item.id);
+    if (index < 0) return;
+    setCardDrag(0);
+    setCardMotion("");
+    setDetailIndex(index);
+  }
+
+  function handleCardPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement;
+    if (
+      cardMotion ||
+      target.closest("button") ||
+      target.closest(".stroke-step-grid") ||
+      target.closest(".writing-practice")
+    ) {
+      return;
+    }
+    cardDragStartRef.current = event.clientX;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setCardDrag(0);
+  }
+
+  function handleCardPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (cardDragStartRef.current === null || cardMotion) return;
+    const distance = event.clientX - cardDragStartRef.current;
+    setCardDrag(Math.max(-190, Math.min(190, distance)));
+  }
+
+  function handleCardPointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    if (cardDragStartRef.current === null || cardMotion) return;
+    cardDragStartRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (Math.abs(cardDrag) < 64 || characters.length < 2) {
+      setCardDrag(0);
+      return;
+    }
+    setCardMotion(cardDrag < 0 ? "swipe-left" : "swipe-right");
+  }
+
+  function finishCardSwipe() {
+    if (!cardMotion) return;
+    setDetailIndex((current) => {
+      if (current === null || !characters.length) return null;
+      return cardMotion === "swipe-left"
+        ? (current + 1) % characters.length
+        : (current - 1 + characters.length) % characters.length;
+    });
+    setCardDrag(0);
+    setCardMotion("");
+  }
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <button className="brand" onClick={() => setView("today")} type="button">
+          <span className="brand-mark" aria-hidden="true">
+            <Leaf weight="fill" />
+          </span>
+          <span>
+            <strong>字芽</strong>
+            <small>从生活里认识汉字</small>
+          </span>
+        </button>
+        <div className="top-stat" aria-label={`识字库共有 ${stats.total} 个字`}>
+          <strong>{stats.total}</strong>
+          <span>个字</span>
+        </div>
+      </header>
+
+      {message && (
+        <div className="notice" role="status">
+          <span>{message}</span>
+          <button type="button" onClick={() => setMessage("")} aria-label="关闭提示">
+            <X />
+          </button>
+        </div>
+      )}
+
+      {view === "today" && (
+        <section className="screen today-screen">
+          <div className="welcome">
+            <div>
+              <p className="eyebrow">今天的识字时间</p>
+              <h1>{dueCharacters.length ? "有几个老朋友等你" : "今天已经完成啦"}</h1>
+              <p>
+                {dueCharacters.length
+                  ? `花三分钟，复习 ${Math.min(dueCharacters.length, 8)} 个字。`
+                  : "去生活里发现一个新字吧。"}
+              </p>
+            </div>
+            <button className="round-cta" type="button" onClick={() => setView("scan")}>
+              <Camera weight="bold" />
+              拍照识字
+            </button>
+          </div>
+
+          <div className="stat-grid">
+            <article>
+              <span>识字库</span>
+              <strong>{stats.total}</strong>
+              <small>正在积累</small>
+            </article>
+            <article className="accent-stat">
+              <span>已掌握</span>
+              <strong>{stats.mastered}</strong>
+              <small>继续加油</small>
+            </article>
+          </div>
+
+          <div className="section-heading">
+            <div>
+              <h2>今天复习</h2>
+              <p>先读一读，再告诉我们是否认识。</p>
+            </div>
+            {dueCharacters.length > 0 && (
+              <span>{Math.min(dueCharacters.length, 8)} 个</span>
+            )}
+          </div>
+
+          {loadState === "loading" && !characters.length ? (
+            <div className="review-skeleton" aria-label="正在读取识字库">
+              <span />
+              <span />
+              <span />
+            </div>
+          ) : loadState === "error" ? (
+            <div className="empty-state">
+              <BookOpenText />
+              <h3>识字库还没有连接好</h3>
+              <p>检查 MySQL 配置后再试一次。</p>
+              <button type="button" onClick={() => void loadCharacters()}>
+                <ArrowClockwise /> 重新读取
+              </button>
+            </div>
+          ) : dueCharacters.length ? (
+            <div className="review-row">
+              {dueCharacters.slice(0, 8).map((item) => (
+                <article
+                  className="review-card"
+                  key={item.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`打开${item.character}的学习字卡`}
+                  onClick={() => openCharacterCard(item)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.target === event.currentTarget &&
+                      (event.key === "Enter" || event.key === " ")
+                    ) {
+                      event.preventDefault();
+                      openCharacterCard(item);
+                    }
+                  }}
+                >
+                  <button
+                    className="sound-button"
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      speak(item.character);
+                    }}
+                    aria-label={`朗读${item.character}`}
+                  >
+                    <SpeakerHigh weight="fill" />
+                  </button>
+                  <div className="big-character">{item.character}</div>
+                  <p>{item.pinyin}</p>
+                  <div className="review-actions">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void review(item, "again");
+                      }}
+                    >
+                      再看看
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void review(item, "know");
+                      }}
+                    >
+                      <Check weight="bold" /> 认识
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state success">
+              <Sparkle weight="fill" />
+              <h3>复习完成</h3>
+              <p>休息一下，或者拍张照片发现新字。</p>
+              <button type="button" onClick={() => setView("scan")}>
+                <Camera /> 去发现
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {view === "scan" && (
+        <section className="screen scan-screen">
+          <div className="scan-title">
+            <div>
+              <p className="eyebrow">照片只在本机识别</p>
+              <h1>拍下你想认识的字</h1>
+              <p>对准书本、路牌或包装上的印刷体，尽量保持光线充足。</p>
+            </div>
+            <span className="privacy-badge">
+              <Check weight="bold" /> 不上传照片
+            </span>
+          </div>
+
+          <input
+            ref={inputRef}
+            className="visually-hidden"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleImage}
+          />
+
+          {ocrState === "idle" ? (
+            <button
+              className="camera-stage"
+              type="button"
+              onClick={() => inputRef.current?.click()}
+            >
+              <span className="camera-icon"><Camera weight="duotone" /></span>
+              <strong>拍照或选择图片</strong>
+              <small>支持 JPG、PNG，最大 15MB</small>
+            </button>
+          ) : (
+            <div className="scan-workspace">
+              <div className="photo-panel">
+                {/* Blob URL lives only for this browser session and is revoked after use. */}
+                {imageUrl && <img src={imageUrl} alt="等待识别的本地照片预览" />}
+                {ocrState === "loading" && (
+                  <div className="recognizing">
+                    <span className="progress-ring">
+                      {Math.max(1, Math.round(ocrProgress * 100))}%
+                    </span>
+                    <strong>正在本机识别</strong>
+                    <small>首次使用会加载站内中文模型，请稍候。</small>
+                  </div>
+                )}
+                {(ocrState === "error" ||
+                  (ocrState === "ready" && recognizedCharacters.length === 0)) && (
+                  <div className="recognizing">
+                    <strong>没有识别成功</strong>
+                    <small>可以重新选择一张光线更好、文字更清晰的图片。</small>
+                    <button
+                      className="recognizing-retry"
+                      type="button"
+                      onClick={() => inputRef.current?.click()}
+                    >
+                      重新选择
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {ocrState === "ready" && recognizedCharacters.length > 0 && (
+                <div className="result-panel">
+                  <div className="result-heading">
+                    <div>
+                      <h2>选择要学习的字</h2>
+                      <p>识别可能出错，请先检查再加入。</p>
+                    </div>
+                    <span>{selected.size} 个已选</span>
+                  </div>
+                  <div className="character-picker">
+                    {recognizedCharacters.map((character) => (
+                      <button
+                        type="button"
+                        key={character}
+                        className={selected.has(character) ? "selected" : ""}
+                        onClick={() => toggleCharacter(character)}
+                        aria-pressed={selected.has(character)}
+                      >
+                        {character}
+                        {selected.has(character) && <Check weight="bold" />}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="scan-actions">
+                    <button className="secondary-button" type="button" onClick={() => resetScan()}>
+                      重新拍
+                    </button>
+                    <button className="primary-button" type="button" onClick={() => void saveSelected()}>
+                      加入识字库
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <aside className="privacy-note">
+            <ImageSquare />
+            <div>
+              <strong>照片不会保存</strong>
+              <p>请不要拍摄孩子的人脸、姓名、住址、证件或其他个人信息。</p>
+            </div>
+          </aside>
+        </section>
+      )}
+
+      {view === "library" && (
+        <section className="screen library-screen">
+          <div className="library-heading">
+            <div>
+              <p className="eyebrow">我的识字库</p>
+              <h1>每个字都有来处</h1>
+            </div>
+            <div className="library-heading-actions">
+              <button
+                className="secondary-button compact"
+                type="button"
+                aria-expanded={manualOpen}
+                onClick={() => setManualOpen((current) => !current)}
+              >
+                <Plus weight="bold" /> 手动添加
+              </button>
+              <button className="round-cta compact" type="button" onClick={() => setView("scan")}>
+                <Camera weight="bold" /> 拍照添加
+              </button>
+            </div>
+          </div>
+
+          {manualOpen && (
+            <form
+              className="manual-add-panel"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveManualCharacters();
+              }}
+            >
+              <div className="manual-add-copy">
+                <h2>手动输入生字</h2>
+                <p>可以输入一个字、一组词语或一整句话，系统会自动提取并去重。</p>
+              </div>
+              <label className="manual-add-field">
+                <span>要添加的汉字</span>
+                <textarea
+                  autoFocus
+                  maxLength={500}
+                  rows={3}
+                  value={manualText}
+                  onChange={(event) => setManualText(event.target.value)}
+                  placeholder="例如：春天来了"
+                />
+              </label>
+              <div className="manual-add-preview" aria-live="polite">
+                {manualCharacters.length ? (
+                  <>
+                    <span>将添加 {manualCharacters.length} 个字</span>
+                    <strong>{manualCharacters.join("　")}</strong>
+                  </>
+                ) : (
+                  <span>输入内容后，这里会显示提取出的汉字。</span>
+                )}
+              </div>
+              <div className="manual-add-actions">
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={() => {
+                    setManualOpen(false);
+                    setManualText("");
+                  }}
+                >
+                  取消
+                </button>
+                <button
+                  className="primary-button"
+                  type="submit"
+                  disabled={manualSaving || !manualCharacters.length}
+                >
+                  {manualSaving ? "正在添加…" : "加入识字库"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <label className="search-field">
+            <MagnifyingGlass />
+            <span className="visually-hidden">搜索汉字、拼音或来源</span>
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索汉字或拼音（可不带声调）"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery("")} aria-label="清空搜索">
+                <X />
+              </button>
+            )}
+          </label>
+
+          {loadState === "loading" && !characters.length ? (
+            <div className="library-grid skeleton-grid">
+              {Array.from({ length: 8 }).map((_, index) => <span key={index} />)}
+            </div>
+          ) : filteredCharacters.length ? (
+            <div className="library-categories">
+              {groupedCharacters.map(({ category, items }) => (
+                <details
+                  className="library-category"
+                  key={category}
+                  open={expandedCategories.has(category)}
+                  onToggle={(event) => {
+                    const isOpen = event.currentTarget.open;
+                    setExpandedCategories((current) => {
+                      const next = new Set(current);
+                      if (isOpen) next.add(category);
+                      else next.delete(category);
+                      return next;
+                    });
+                  }}
+                >
+                  <summary className="library-category-heading">
+                    <h2>{category}</h2>
+                    <span className="library-category-meta">
+                      <span className="category-count">{items.length} 个字</span>
+                      <CaretDown className="category-caret" weight="bold" />
+                    </span>
+                  </summary>
+                  <div className="library-grid">
+                    {items.map((item) => (
+                      <button
+                        className="library-card"
+                        key={item.id}
+                        type="button"
+                        onClick={() => openCharacterCard(item)}
+                        aria-label={`查看${item.character}，拼音${item.pinyin}`}
+                      >
+                        <span className="library-sound" aria-hidden="true">
+                          <Play weight="fill" />
+                        </span>
+                        <strong>{item.character}</strong>
+                        <p>{item.pinyin}</p>
+                        <span className="mastery-label">
+                          {item.mastery === "mastered" ? "已掌握" : "学习中"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">
+              <BookOpenText />
+              <h3>{query ? "没有找到这个字" : "识字库还是空的"}</h3>
+              <p>{query ? "换个汉字或拼音试试看。" : "拍下第一张照片，开始积累。"}</p>
+              {!query && (
+                <button type="button" onClick={() => setView("scan")}>
+                  <Camera /> 拍照识字
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {detailIndex !== null && characters[detailIndex] && (
+        <div
+          className="character-overlay"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setDetailIndex(null);
+          }}
+        >
+          <section
+            className="character-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${characters[detailIndex].character}的字卡`}
+          >
+            <button
+              className="character-dialog-close"
+              type="button"
+              autoFocus
+              onClick={() => setDetailIndex(null)}
+              aria-label="关闭字卡"
+            >
+              <X weight="bold" />
+            </button>
+
+            <div className="character-card-stage">
+              <div
+                className={`floating-character-card ${cardMotion}`}
+                onPointerDown={handleCardPointerDown}
+                onPointerMove={handleCardPointerMove}
+                onPointerUp={handleCardPointerEnd}
+                onPointerCancel={handleCardPointerEnd}
+                onAnimationEnd={finishCardSwipe}
+                style={
+                  cardMotion
+                    ? undefined
+                    : {
+                        transform: `translateX(${cardDrag}px) rotate(${cardDrag / 45}deg)`,
+                        transition:
+                          cardDragStartRef.current === null
+                            ? "transform 180ms ease"
+                            : "none",
+                      }
+                }
+              >
+                <span className="floating-card-count">
+                  {detailIndex + 1} / {characters.length}
+                </span>
+                <div className="floating-card-learning">
+                  <div className="floating-card-identity">
+                    <strong>{characters[detailIndex].character}</strong>
+                    <p>{characters[detailIndex].pinyin}</p>
+                    <button
+                      className="floating-card-speak"
+                      type="button"
+                      onClick={() => speak(characters[detailIndex].character)}
+                    >
+                      <SpeakerHigh weight="fill" />
+                      点击朗读
+                    </button>
+                  </div>
+                  <StrokeOrder character={characters[detailIndex].character} />
+                  <WritingPractice character={characters[detailIndex].character} />
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      <nav className="bottom-nav" aria-label="主要导航">
+        <button
+          type="button"
+          className={view === "today" ? "active" : ""}
+          onClick={() => setView("today")}
+        >
+          <Sparkle weight={view === "today" ? "fill" : "regular"} />
+          <span>今天</span>
+        </button>
+        <button
+          type="button"
+          className={view === "scan" ? "active scan-nav" : "scan-nav"}
+          onClick={() => setView("scan")}
+        >
+          <span><Camera weight="bold" /></span>
+          <em>拍照</em>
+        </button>
+        <button
+          type="button"
+          className={view === "library" ? "active" : ""}
+          onClick={() => setView("library")}
+        >
+          <BookOpenText weight={view === "library" ? "fill" : "regular"} />
+          <span>字库</span>
+        </button>
+      </nav>
+    </main>
+  );
+}
