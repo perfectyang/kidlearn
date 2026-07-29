@@ -13,7 +13,7 @@ type Handwriting = {
   paths: string[];
 };
 
-const PRACTICE_GRID_COUNT = 9;
+const PRACTICE_GRID_COUNT = 12;
 const PEN_COLORS = [
   { name: "紫色", value: "#51266f" },
   { name: "黑色", value: "#20242c" },

@@ -20,6 +20,11 @@
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
       "static/chunks/app/api/characters/route.js"
+    ],
+    "/hanzi-data/[character]/route": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/hanzi-data/[character]/route.js"
     ]
   }
 }
