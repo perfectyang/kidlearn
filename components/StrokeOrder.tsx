@@ -7,11 +7,38 @@ type StrokeOrderProps = {
   character: string;
 };
 
+type CharacterWords = Record<string, string[]>;
+let characterWordsPromise: Promise<CharacterWords> | null = null;
+
+function loadCharacterWords() {
+  characterWordsPromise ??= fetch("/character-words.json").then((response) => {
+    if (!response.ok) throw new Error("Word examples could not be loaded");
+    return response.json() as Promise<CharacterWords>;
+  });
+  return characterWordsPromise;
+}
+
 export function StrokeOrder({ character }: StrokeOrderProps) {
   const targetRef = useRef<HTMLDivElement>(null);
   const writerRef = useRef<HanziWriter | null>(null);
   const [strokeData, setStrokeData] = useState<CharacterJson | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [words, setWords] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setWords(null);
+    void loadCharacterWords()
+      .then((wordMap) => {
+        if (active) setWords((wordMap[character] ?? []).slice(0, 3));
+      })
+      .catch(() => {
+        if (active) setWords([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [character]);
 
   useEffect(() => {
     const target = targetRef.current;
@@ -112,6 +139,16 @@ export function StrokeOrder({ character }: StrokeOrderProps) {
               </figure>
             ))}
           </div>
+        )}
+      </div>
+      <div className="stroke-order-words" aria-label={`${character}的组词`}>
+        <strong>组词</strong>
+        {words?.length ? (
+          <div>
+            {words.map((word) => <span key={word}>{word}</span>)}
+          </div>
+        ) : (
+          <small>{words === null ? "正在加载…" : "暂无组词"}</small>
         )}
       </div>
     </div>

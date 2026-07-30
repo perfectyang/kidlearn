@@ -16,13 +16,19 @@ const dot = (x, y) => stroke({ x, y }, { x: x + 1, y: y + 2 });
 const crossbar = stroke({ x: 15, y: 42 }, { x: 61, y: 43 });
 const downRight = stroke({ x: 22, y: 34 }, { x: 55, y: 75 });
 const downLeft = stroke({ x: 58, y: 34 }, { x: 22, y: 75 });
+const gDescender = stroke(
+  { x: 58, y: 38 },
+  { x: 58, y: 72 },
+  { x: 51, y: 91 },
+  { x: 20, y: 96 },
+);
 
 const correctStrokes = {
   a: [curve(18), stem(57, 38, 76)],
   b: [stem(), curve()],
   d: [curve(18), stem(57, 10, 76)],
   f: [stem(31, 10, 79), crossbar],
-  g: [curve(18), stem(57, 38, 96)],
+  g: [curve(18), gDescender],
   h: [stem(), curve()],
   i: [stem(36, 34, 76), dot(36, 18)],
   j: [stem(36, 34, 96), dot(36, 18)],
@@ -81,4 +87,28 @@ test("checks the internal stroke order of every letter in a compound pinyin", ()
   );
   assert.equal(result.valid, false);
   assert.equal(result.wrongLetterIndex, 1);
+});
+
+test("accepts the correct g left hook in every compound final", () => {
+  const finalLetters = {
+    ang: ["a", "n", "g"],
+    eng: ["e", "n", "g"],
+    ing: ["i", "n", "g"],
+    ong: ["o", "n", "g"],
+  };
+  const strokesByLetter = {
+    a: correctStrokes.a,
+    e: [curve()],
+    i: correctStrokes.i,
+    o: [curve()],
+    n: correctStrokes.n,
+    g: correctStrokes.g,
+  };
+
+  for (const letters of Object.values(finalLetters)) {
+    const counts = letters.map((letter) => strokesByLetter[letter].length);
+    const strokes = letters.flatMap((letter) => strokesByLetter[letter]);
+    const result = checkPinyinStrokeGeometry(letters, counts, strokes);
+    assert.equal(result.valid, true);
+  }
 });

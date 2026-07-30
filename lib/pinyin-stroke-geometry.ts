@@ -15,6 +15,8 @@ type StrokeGeometry = {
   height: number;
   centerX: number;
   centerY: number;
+  startX: number;
+  startY: number;
   deltaX: number;
   deltaY: number;
   directDistance: number;
@@ -46,6 +48,8 @@ function strokeGeometry(stroke: PinyinGeometryStroke): StrokeGeometry {
     height: bottom - top,
     centerX: (left + right) / 2,
     centerY: (top + bottom) / 2,
+    startX: first.x,
+    startY: first.y,
     deltaX: last.x - first.x,
     deltaY: last.y - first.y,
     directDistance: Math.hypot(last.x - first.x, last.y - first.y),
@@ -109,6 +113,18 @@ function curveThenRightStem(strokes: StrokeGeometry[], descends: boolean) {
   );
 }
 
+function curveThenLeftHookDescender(strokes: StrokeGeometry[]) {
+  const [curve, descender] = strokes;
+  return (
+    isCurved(curve) &&
+    descender.deltaY > 8 &&
+    descender.height > Math.max(12, descender.width * 0.82) &&
+    descender.startX >= curve.centerX - Math.max(5, curve.width * 0.18) &&
+    descender.bottom >
+      curve.bottom + Math.max(4, curve.height * 0.14)
+  );
+}
+
 function mainThenDot(strokes: StrokeGeometry[]) {
   const [main, dot] = strokes;
   return (
@@ -148,6 +164,7 @@ function validLetterStrokeOrder(
     case "d":
       return curveThenRightStem(strokes, false);
     case "g":
+      return curveThenLeftHookDescender(strokes);
     case "q":
       return curveThenRightStem(strokes, true);
     case "b":

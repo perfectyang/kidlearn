@@ -1,0 +1,10 @@
+The character word examples in character-words.json are derived from
+CC-CEDICT, a community-maintained Chinese-English dictionary.
+
+Project: https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+License: Creative Commons Attribution-ShareAlike 3.0
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Word-frequency ranking also uses the jieba Chinese segmentation dictionary:
+https://github.com/fxsjy/jieba
+License: MIT
