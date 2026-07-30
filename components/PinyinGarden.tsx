@@ -17,6 +17,11 @@ import { checkPinyinLetterShapes } from "@/lib/pinyin-handwriting-shape";
 import { checkPinyinStrokeGeometry } from "@/lib/pinyin-stroke-geometry";
 import { checkPinyinVerticalZones } from "@/lib/pinyin-handwriting-zones";
 import {
+  buildPinyinListenChoices,
+  buildPinyinListenOrder,
+  resolvePinyinListenAnswer,
+} from "@/lib/pinyin-listen-quiz";
+import {
   BLEND_EXERCISES,
   PICTURE_EXERCISES,
   PINYIN_BY_ID,
@@ -37,6 +42,7 @@ type Progress = {
 type Mistake = { itemKey: string; errorCount: number; lastActivity: string };
 type Props = { speak: (text: string, rate?: number) => void };
 type Section = "learn" | "practice" | "review";
+type ListenMode = "idle" | "running" | "paused";
 
 const ONG_TONE_EXAMPLES = [
   { tone: 1, final: "ōng", reading: "dōng", word: "冬", audioKey: "dong1" },
@@ -865,12 +871,19 @@ export function PinyinGarden({ speak }: Props) {
   const [pictureIndex, setPictureIndex] = useState(0);
   const [pictureResult, setPictureResult] = useState("");
   const [listenIndex, setListenIndex] = useState(0);
+  const [listenOrder, setListenOrder] = useState<PinyinItem[]>(PINYIN_ITEMS);
   const [listenResult, setListenResult] = useState("");
+  const [listenSeed, setListenSeed] = useState(1);
+  const [listenMode, setListenMode] = useState<ListenMode>("idle");
   const [pairIndex, setPairIndex] = useState(0);
   const [reviewIndex, setReviewIndex] = useState(0);
   const [cardDrag, setCardDrag] = useState(0);
   const [cardMotion, setCardMotion] = useState<"" | "swipe-left" | "swipe-right">("");
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const listenModeRef = useRef<ListenMode>("idle");
+  const listenAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const cardDragStartRef = useRef<number | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
 
@@ -883,7 +896,29 @@ export function PinyinGarden({ speak }: Props) {
   }, []);
 
   useEffect(() => { void loadProgress(); }, [loadProgress]);
-  useEffect(() => () => activeAudioRef.current?.pause(), []);
+  useEffect(
+    () => () => {
+      activeAudioRef.current?.pause();
+      if (listenAdvanceTimerRef.current) {
+        clearTimeout(listenAdvanceTimerRef.current);
+      }
+    },
+    [],
+  );
+  useEffect(() => {
+    const values = new Uint32Array(1);
+    crypto.getRandomValues(values);
+    const seed = values[0] || 1;
+    setListenSeed(seed);
+    setListenOrder(buildPinyinListenOrder(PINYIN_ITEMS, seed));
+    setListenIndex(0);
+  }, []);
+  useEffect(() => {
+    if (section === "practice" || listenModeRef.current !== "running") return;
+    activeAudioRef.current?.pause();
+    listenModeRef.current = "paused";
+    setListenMode("paused");
+  }, [section]);
 
   const playAudioUrl = useCallback((url: string, fallbackText: string, waitForEnd = false) => {
     activeAudioRef.current?.pause();
@@ -1001,16 +1036,72 @@ export function PinyinGarden({ speak }: Props) {
   const blend = BLEND_EXERCISES[blendIndex % BLEND_EXERCISES.length];
   const blendReading = withTone(blend.result, blend.tone);
   const picture = PICTURE_EXERCISES[pictureIndex % PICTURE_EXERCISES.length];
-  const listenItems = PINYIN_ITEMS.filter((item) => item.type === "whole");
-  const listenTarget = listenItems[listenIndex % listenItems.length];
-  const listenChoices = [
-    listenTarget,
-    listenItems[(listenIndex + 5) % listenItems.length],
-    listenItems[(listenIndex + 9) % listenItems.length],
-  ];
+  const listenItems = PINYIN_ITEMS;
+  const listenTarget = listenOrder[listenIndex % listenOrder.length];
+  const listenChoices = useMemo(
+    () => buildPinyinListenChoices(listenItems, listenTarget, listenSeed),
+    [listenItems, listenSeed, listenTarget],
+  );
   const pair = SOUND_PAIRS[pairIndex % SOUND_PAIRS.length];
   const mistakeItems = mistakes.map((mistake) => PINYIN_BY_ID.get(mistake.itemKey)).filter(Boolean) as PinyinItem[];
   const reviewItem = mistakeItems[reviewIndex % Math.max(1, mistakeItems.length)];
+
+  const setListeningMode = (mode: ListenMode) => {
+    listenModeRef.current = mode;
+    setListenMode(mode);
+  };
+
+  const startListening = () => {
+    setListeningMode("running");
+    if (listenResult === listenTarget.id) return;
+    void playItem(listenTarget);
+  };
+
+  const pauseListening = () => {
+    activeAudioRef.current?.pause();
+    setListeningMode("paused");
+  };
+
+  const chooseListenAnswer = (choice: PinyinItem) => {
+    if (listenMode !== "running" || listenResult === listenTarget.id) return;
+    const outcome = resolvePinyinListenAnswer(listenTarget.id, choice.id);
+    setListenResult(choice.id);
+    void save(
+      listenTarget.id,
+      outcome.correct ? "correct" : "wrong",
+      "听音选择",
+    );
+    if (!outcome.shouldAdvance) return;
+
+    let nextIndex = listenIndex + 1;
+    let nextOrder = listenOrder;
+    if (nextIndex >= listenOrder.length) {
+      const values = new Uint32Array(1);
+      crypto.getRandomValues(values);
+      nextOrder = buildPinyinListenOrder(
+        listenItems,
+        values[0] || Date.now(),
+        listenTarget.id,
+      );
+      nextIndex = 0;
+    }
+    const nextItem = nextOrder[nextIndex];
+    if (listenAdvanceTimerRef.current) {
+      clearTimeout(listenAdvanceTimerRef.current);
+    }
+    listenAdvanceTimerRef.current = setTimeout(() => {
+      const values = new Uint32Array(1);
+      crypto.getRandomValues(values);
+      setListenSeed(values[0] || Date.now());
+      setListenOrder(nextOrder);
+      setListenIndex(nextIndex);
+      setListenResult("");
+      listenAdvanceTimerRef.current = null;
+      if (listenModeRef.current === "running") {
+        void playItem(nextItem);
+      }
+    }, 650);
+  };
 
   const playBlend = async () => {
     if (blendPlaying) return;
@@ -1116,15 +1207,73 @@ export function PinyinGarden({ speak }: Props) {
 
           <article className="listen-lab">
             <header><span>02</span><div><h2>听音选拼音</h2><p>先听，不看答案。</p></div></header>
-            <button className="listen-orb" type="button" onClick={() => void playItem(listenTarget)}><Ear weight="duotone" /><span>播放声音</span></button>
+            <div className="listen-controls">
+              <button
+                type="button"
+                className="listen-start"
+                disabled={listenMode === "running"}
+                onClick={startListening}
+              >
+                <Play weight="fill" />
+                {listenMode === "paused" ? "继续" : "开始"}
+              </button>
+              <button
+                type="button"
+                className="listen-pause"
+                disabled={listenMode !== "running"}
+                onClick={pauseListening}
+              >
+                <Pause weight="fill" /> 暂停
+              </button>
+            </div>
+            <button
+              className="listen-orb"
+              type="button"
+              disabled={
+                listenMode !== "running" ||
+                listenResult === listenTarget.id
+              }
+              onClick={() => void playItem(listenTarget)}
+            >
+              <Ear weight="duotone" />
+              <span>{listenMode === "running" ? "再听一次" : "等待开始"}</span>
+            </button>
+            <p
+              className={`listen-feedback ${
+                listenResult && listenResult !== listenTarget.id ? "wrong" : ""
+              }`}
+              aria-live="polite"
+            >
+              {listenMode === "idle"
+                ? "点击开始，系统会自动播放第一题。"
+                : listenMode === "paused"
+                  ? "练习已暂停，点击继续播放当前题。"
+                  : listenResult === listenTarget.id
+                    ? "答对了，正在播放下一题。"
+                    : listenResult
+                      ? "不对，再听一遍后重新选择。"
+                      : "请选择你听到的拼音。"}
+            </p>
             <div className="choice-row">
               {listenChoices.map((choice) => (
-                <button key={choice.id} type="button" className={listenResult === choice.id ? (choice.id === listenTarget.id ? "correct" : "wrong") : ""} onClick={() => {
-                  const correct = choice.id === listenTarget.id;
-                  setListenResult(choice.id);
-                  void save(listenTarget.id, correct ? "correct" : "wrong", "听音选择");
-                  setTimeout(() => { setListenIndex((value) => value + 1); setListenResult(""); }, 900);
-                }}><SchoolbookPinyin value={choice.symbol} /></button>
+                <button
+                  key={choice.id}
+                  type="button"
+                  disabled={
+                    listenMode !== "running" ||
+                    listenResult === listenTarget.id
+                  }
+                  className={
+                    listenResult === choice.id
+                      ? choice.id === listenTarget.id
+                        ? "correct"
+                        : "wrong"
+                      : ""
+                  }
+                  onClick={() => chooseListenAnswer(choice)}
+                >
+                  <SchoolbookPinyin value={choice.symbol} />
+                </button>
               ))}
             </div>
           </article>

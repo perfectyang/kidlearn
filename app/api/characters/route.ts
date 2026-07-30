@@ -5,6 +5,7 @@ import {
   characterPronunciation,
   charactersMatchingCorrectedPronunciation,
 } from "@/lib/character-pronunciation";
+import { normalizeSourceCategory } from "@/lib/source-category";
 
 type CharacterRow = {
   id: number;
@@ -21,6 +22,11 @@ type StatsRow = {
   total: number;
   mastered: number;
   due: number;
+};
+
+type CategoryRow = {
+  source_text: string;
+  character_count: number;
 };
 
 function toCharacter(row: CharacterRow) {
@@ -90,9 +96,21 @@ export async function GET(request: NextRequest) {
          FROM characters`,
     );
     const stats = statsResult.rows[0] as unknown as StatsRow;
+    const categoriesResult = await db.execute(
+      `SELECT source_text, COUNT(*) AS character_count
+       FROM characters
+       WHERE TRIM(source_text) <> ''
+       GROUP BY source_text
+       ORDER BY character_count DESC, source_text COLLATE NOCASE ASC`,
+    );
+    const categories = categoriesResult.rows as unknown as CategoryRow[];
 
     return NextResponse.json({
       characters: rows.map(toCharacter),
+      categories: categories.map((category) => ({
+        name: category.source_text,
+        count: Number(category.character_count),
+      })),
       stats: {
         total: Number(stats.total),
         mastered: Number(stats.mastered),
@@ -120,8 +138,7 @@ export async function POST(request: NextRequest) {
       ? body.characters.filter((item): item is string => typeof item === "string")
       : [];
     const characters = extractUniqueCharacters(requested.join(""));
-    const sourceText =
-      typeof body.sourceText === "string" ? body.sourceText.slice(0, 500) : "";
+    const sourceText = normalizeSourceCategory(body.sourceText);
 
     if (!characters.length) {
       return NextResponse.json(
@@ -148,6 +165,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       added,
       skipped: characters.length - added,
+      sourceText,
     });
   } catch (error) {
     console.error("Failed to save characters", error);

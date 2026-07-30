@@ -34,12 +34,95 @@ import {
   pinyinAudioUrl,
   pinyinReadingAudioKey,
 } from "@/lib/pinyin";
+import {
+  MAX_SOURCE_CATEGORY_LENGTH,
+  normalizeSourceCategory,
+  sourceCategoryLabel,
+} from "@/lib/source-category";
 
 type View = "today" | "scan" | "library" | "pinyin";
 type Stats = { total: number; mastered: number; due: number };
 type LoadState = "idle" | "loading" | "ready" | "error";
+type SourceCategory = { name: string; count: number };
+type CategoryMode = "existing" | "new";
 
 const EMPTY_STATS: Stats = { total: 0, mastered: 0, due: 0 };
+
+type SourceCategoryPickerProps = {
+  id: string;
+  categories: SourceCategory[];
+  mode: CategoryMode;
+  onModeChange: (mode: CategoryMode) => void;
+  existingValue: string;
+  onExistingValueChange: (value: string) => void;
+  newValue: string;
+  onNewValueChange: (value: string) => void;
+};
+
+function SourceCategoryPicker({
+  id,
+  categories,
+  mode,
+  onModeChange,
+  existingValue,
+  onExistingValueChange,
+  newValue,
+  onNewValueChange,
+}: SourceCategoryPickerProps) {
+  return (
+    <fieldset className="source-category-picker">
+      <legend>归属类目</legend>
+      <label className={mode === "existing" ? "selected" : ""}>
+        <input
+          type="radio"
+          name={`${id}-mode`}
+          checked={mode === "existing"}
+          onChange={() => onModeChange("existing")}
+        />
+        <span>选择已有类目</span>
+      </label>
+      <div className="source-category-control">
+        <input
+          type="text"
+          list={`${id}-category-list`}
+          value={existingValue}
+          disabled={mode !== "existing"}
+          onChange={(event) => onExistingValueChange(event.target.value)}
+          placeholder="搜索或选择已有类目，留空为未分类"
+          autoComplete="off"
+        />
+        <datalist id={`${id}-category-list`}>
+          {categories.map((category) => (
+            <option
+              key={category.name}
+              value={category.name}
+              label={`${category.count} 个字`}
+            />
+          ))}
+        </datalist>
+      </div>
+      <label className={mode === "new" ? "selected" : ""}>
+        <input
+          type="radio"
+          name={`${id}-mode`}
+          checked={mode === "new"}
+          onChange={() => onModeChange("new")}
+        />
+        <span>新建类目</span>
+      </label>
+      <div className="source-category-control">
+        <input
+          type="text"
+          maxLength={MAX_SOURCE_CATEGORY_LENGTH}
+          value={newValue}
+          disabled={mode !== "new"}
+          onChange={(event) => onNewValueChange(event.target.value)}
+          placeholder="例如：绘本阅读"
+        />
+      </div>
+    </fieldset>
+  );
+}
 
 let preferredMandarinVoice: SpeechSynthesisVoice | null = null;
 
@@ -127,6 +210,7 @@ async function prepareImage(file: File) {
 export default function Home() {
   const [view, setView] = useState<View>("today");
   const [characters, setCharacters] = useState<CharacterRecord[]>([]);
+  const [sourceCategories, setSourceCategories] = useState<SourceCategory[]>([]);
   const [stats, setStats] = useState<Stats>(EMPTY_STATS);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [message, setMessage] = useState("");
@@ -138,7 +222,15 @@ export default function Home() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [manualOpen, setManualOpen] = useState(false);
   const [manualText, setManualText] = useState("");
+  const [manualCategoryMode, setManualCategoryMode] =
+    useState<CategoryMode>("existing");
+  const [manualExistingCategory, setManualExistingCategory] = useState("");
+  const [manualNewCategory, setManualNewCategory] = useState("");
   const [manualSaving, setManualSaving] = useState(false);
+  const [scanCategoryMode, setScanCategoryMode] =
+    useState<CategoryMode>("existing");
+  const [scanExistingCategory, setScanExistingCategory] = useState("");
+  const [scanNewCategory, setScanNewCategory] = useState("");
   const [detailIndex, setDetailIndex] = useState<number | null>(null);
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
     new Set(),
@@ -182,6 +274,7 @@ export default function Home() {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message);
       setCharacters(payload.characters);
+      setSourceCategories(payload.categories ?? []);
       setStats(payload.stats);
       setLoadState("ready");
     } catch (error) {
@@ -284,6 +377,51 @@ export default function Home() {
     () => extractUniqueCharacters(manualText).slice(0, 80),
     [manualText],
   );
+  const manualCategory = normalizeSourceCategory(
+    manualCategoryMode === "existing"
+      ? manualExistingCategory
+      : manualNewCategory,
+  );
+  const scanCategory = normalizeSourceCategory(
+    scanCategoryMode === "existing"
+      ? scanExistingCategory
+      : scanNewCategory,
+  );
+
+  function categorySelectionError(
+    mode: CategoryMode,
+    existingValue: string,
+    newValue: string,
+  ) {
+    if (mode === "new" && !normalizeSourceCategory(newValue)) {
+      return "请输入新类目的名称。";
+    }
+    const existingCategory = normalizeSourceCategory(existingValue);
+    if (
+      mode === "existing" &&
+      existingCategory &&
+      !sourceCategories.some((category) => category.name === existingCategory)
+    ) {
+      return "请选择已有类目；如需使用新名称，请选择“新建类目”。";
+    }
+    return "";
+  }
+
+  function savedCharactersMessage(
+    added: number,
+    skipped: number,
+    category: string,
+  ) {
+    const categoryName = sourceCategoryLabel(category);
+    if (!added) {
+      return skipped
+        ? `这些字已经在识字库里了，已保留原来的归类。`
+        : "没有添加新的汉字。";
+    }
+    return skipped
+      ? `新增 ${added} 个字到“${categoryName}”，另有 ${skipped} 个字已存在并保留原归类。`
+      : `已添加 ${added} 个字到“${categoryName}”。`;
+  }
 
   async function handleImage(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -363,12 +501,24 @@ export default function Home() {
     setSelected(new Set());
     setOcrState("idle");
     setOcrProgress(0);
+    setScanCategoryMode("existing");
+    setScanExistingCategory("");
+    setScanNewCategory("");
     if (clearMessage) setMessage("");
   }
 
   async function saveSelected() {
     if (!selected.size) {
       setMessage("请先选择要加入识字库的字。");
+      return;
+    }
+    const categoryError = categorySelectionError(
+      scanCategoryMode,
+      scanExistingCategory,
+      scanNewCategory,
+    );
+    if (categoryError) {
+      setMessage(categoryError);
       return;
     }
     setLoadState("loading");
@@ -378,7 +528,7 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           characters: Array.from(selected),
-          sourceText: ocrText,
+          sourceText: scanCategory,
         }),
       });
       const payload = await response.json();
@@ -386,9 +536,7 @@ export default function Home() {
       await loadCharacters();
       resetScan(false);
       setMessage(
-        payload.added
-          ? `已经收好 ${payload.added} 个新字。`
-          : "这些字已经在识字库里了。",
+        savedCharactersMessage(payload.added, payload.skipped, scanCategory),
       );
       setView("library");
     } catch (error) {
@@ -402,6 +550,15 @@ export default function Home() {
       setMessage("请输入至少一个汉字。");
       return;
     }
+    const categoryError = categorySelectionError(
+      manualCategoryMode,
+      manualExistingCategory,
+      manualNewCategory,
+    );
+    if (categoryError) {
+      setMessage(categoryError);
+      return;
+    }
 
     setManualSaving(true);
     setMessage("");
@@ -411,7 +568,7 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           characters: manualCharacters,
-          sourceText: manualText.trim(),
+          sourceText: manualCategory,
         }),
       });
       const payload = await response.json();
@@ -419,11 +576,12 @@ export default function Home() {
 
       await loadCharacters();
       setManualText("");
+      setManualCategoryMode("existing");
+      setManualExistingCategory("");
+      setManualNewCategory("");
       setManualOpen(false);
       setMessage(
-        payload.added
-          ? `已经手动添加 ${payload.added} 个新字。`
-          : "这些字已经在识字库里了。",
+        savedCharactersMessage(payload.added, payload.skipped, manualCategory),
       );
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "手动添加失败。");
@@ -738,11 +896,33 @@ export default function Home() {
                       </button>
                     ))}
                   </div>
+                  <SourceCategoryPicker
+                    id="scan"
+                    categories={sourceCategories}
+                    mode={scanCategoryMode}
+                    onModeChange={setScanCategoryMode}
+                    existingValue={scanExistingCategory}
+                    onExistingValueChange={setScanExistingCategory}
+                    newValue={scanNewCategory}
+                    onNewValueChange={setScanNewCategory}
+                  />
+                  <p className="category-destination" aria-live="polite">
+                    选中的字将归入：
+                    <strong>{sourceCategoryLabel(scanCategory)}</strong>
+                  </p>
                   <div className="scan-actions">
                     <button className="secondary-button" type="button" onClick={() => resetScan()}>
                       重新拍
                     </button>
-                    <button className="primary-button" type="button" onClick={() => void saveSelected()}>
+                    <button
+                      className="primary-button"
+                      type="button"
+                      disabled={
+                        !selected.size ||
+                        (scanCategoryMode === "new" && !scanCategory)
+                      }
+                      onClick={() => void saveSelected()}
+                    >
                       加入识字库
                     </button>
                   </div>
@@ -809,13 +989,26 @@ export default function Home() {
               <div className="manual-add-preview" aria-live="polite">
                 {manualCharacters.length ? (
                   <>
-                    <span>将添加 {manualCharacters.length} 个字</span>
+                    <span>
+                      将添加 {manualCharacters.length} 个字到
+                      “{sourceCategoryLabel(manualCategory)}”
+                    </span>
                     <strong>{manualCharacters.join("　")}</strong>
                   </>
                 ) : (
                   <span>输入内容后，这里会显示提取出的汉字。</span>
                 )}
               </div>
+              <SourceCategoryPicker
+                id="manual"
+                categories={sourceCategories}
+                mode={manualCategoryMode}
+                onModeChange={setManualCategoryMode}
+                existingValue={manualExistingCategory}
+                onExistingValueChange={setManualExistingCategory}
+                newValue={manualNewCategory}
+                onNewValueChange={setManualNewCategory}
+              />
               <div className="manual-add-actions">
                 <button
                   className="secondary-button"
@@ -823,6 +1016,9 @@ export default function Home() {
                   onClick={() => {
                     setManualOpen(false);
                     setManualText("");
+                    setManualCategoryMode("existing");
+                    setManualExistingCategory("");
+                    setManualNewCategory("");
                   }}
                 >
                   取消
@@ -830,7 +1026,11 @@ export default function Home() {
                 <button
                   className="primary-button"
                   type="submit"
-                  disabled={manualSaving || !manualCharacters.length}
+                  disabled={
+                    manualSaving ||
+                    !manualCharacters.length ||
+                    (manualCategoryMode === "new" && !manualCategory)
+                  }
                 >
                   {manualSaving ? "正在添加…" : "加入识字库"}
                 </button>

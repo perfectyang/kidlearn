@@ -27,6 +27,8 @@ const schema = `
     ON characters(next_review_at);
   CREATE INDEX IF NOT EXISTS idx_characters_mastery
     ON characters(mastery);
+  CREATE INDEX IF NOT EXISTS idx_characters_source_text
+    ON characters(source_text);
 
   CREATE TABLE IF NOT EXISTS review_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

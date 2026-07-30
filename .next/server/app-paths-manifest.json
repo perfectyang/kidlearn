@@ -1,1 +1,6 @@
-{}
+{
+  "/icon.svg/route": "app/icon.svg/route.js",
+  "/api/characters/route": "app/api/characters/route.js",
+  "/api/pinyin/progress/route": "app/api/pinyin/progress/route.js",
+  "/page": "app/page.js"
+}
