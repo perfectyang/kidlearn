@@ -7,7 +7,7 @@
     "build": "next build",
     "db:init": "node scripts/init-sqlite.mjs",
     "db:import-primary": "node scripts/import-primary-characters.mjs",
-    "db:seed-turso": "node --env-file=.env.turso scripts/seed-turso.mjs",
+    "db:seed-turso": "node --env-file=.env.local scripts/seed-turso.mjs",
     "start": "next start",
     "test:node": "node --test tests/*.test.mjs"
   },
@@ -29,8 +29,7 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "better-sqlite3": "^12.11.1",
-    "typescript": "^5.8.3",
-    "vercel": "^58.4.0"
+    "typescript": "^5.8.3"
   },
   "overrides": {
     "postcss": "^8.5.18",

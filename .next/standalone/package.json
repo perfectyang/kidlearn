@@ -1,0 +1,38 @@
+{
+  "name": "kidlearn",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "db:init": "node scripts/init-sqlite.mjs",
+    "db:import-primary": "node scripts/import-primary-characters.mjs",
+    "db:seed-turso": "node --env-file=.env.local scripts/seed-turso.mjs",
+    "start": "next start",
+    "test:node": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.17.4",
+    "@phosphor-icons/react": "^2.1.10",
+    "@tesseract.js-data/chi_sim": "^1.0.0",
+    "hanzi-writer": "^3.7.3",
+    "hanzi-writer-data": "^2.0.1",
+    "next": "^15.4.4",
+    "pinyin-pro": "^3.27.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.15.3",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "better-sqlite3": "^12.11.1",
+    "typescript": "^5.8.3"
+  },
+  "overrides": {
+    "postcss": "^8.5.18",
+    "sharp": "^0.35.0"
+  }
+}

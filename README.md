@@ -59,6 +59,8 @@
 项目根目录包含 `vercel.json`，Vercel 会使用 `npm ci` 安装依赖并执行
 `npm run build`。OCR 模型和笔顺数据接口也配置了长期缓存响应头。
 
+当前生产地址：<https://kidlearn-peach.vercel.app>
+
 Vercel Functions 的本地文件系统不能持久保存 SQLite 写入，因此线上环境使用
 Turso Cloud 提供的 Serverless SQLite：
 
@@ -68,7 +70,7 @@ Turso Cloud 提供的 Serverless SQLite：
 3. 在项目目录拉取环境变量：
 
    ```bash
-   npx vercel env pull .env.turso
+   npx vercel env pull .env.local
    ```
 
 4. 把本地 SQLite 的现有数据首次导入空 Turso 数据库：

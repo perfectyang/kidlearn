@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "functions": {
+    "/hanzi-data/[character]": {},
+    "/ocr-assets/[...asset]": {}
+  }
+}

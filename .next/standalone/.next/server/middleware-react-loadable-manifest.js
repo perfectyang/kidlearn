@@ -1,0 +1,1 @@
+self.__REACT_LOADABLE_MANIFEST='{"app/page.tsx -> tesseract.js":{"id":9013,"files":["static/chunks/13.ae2fd9645430ed90.js"]}}';
