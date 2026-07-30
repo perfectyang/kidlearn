@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/prepare-public-assets.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/prepare-public-assets.mjs",
     "build": "next build",
     "db:init": "node scripts/init-sqlite.mjs",
     "db:import-primary": "node scripts/import-primary-characters.mjs",
