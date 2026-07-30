@@ -3,10 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "node scripts/prepare-public-assets.mjs",
-    "dev": "next dev",
-    "prebuild": "node scripts/prepare-public-assets.mjs",
-    "build": "next build",
+    "dev": "node scripts/prepare-public-assets.mjs && next dev",
+    "build": "node scripts/prepare-public-assets.mjs && next build",
     "db:init": "node scripts/init-sqlite.mjs",
     "db:import-primary": "node scripts/import-primary-characters.mjs",
     "db:seed-turso": "node --env-file=.env.local scripts/seed-turso.mjs",

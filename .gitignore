@@ -6,5 +6,3 @@ data/*.sqlite-shm
 data/*.sqlite-wal
 .vercel
 .env*
-public/hanzi-data/
-public/ocr-assets/
