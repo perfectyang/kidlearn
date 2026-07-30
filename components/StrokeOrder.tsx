@@ -35,7 +35,7 @@ export function StrokeOrder({ character }: StrokeOrderProps) {
       delayBetweenStrokes: 180,
       charDataLoader: async (char) => {
         try {
-          const response = await fetch(`/hanzi-data/${encodeURIComponent(char)}`);
+          const response = await fetch(`/hanzi-data/${encodeURIComponent(char)}.json`);
           if (!response.ok) throw new Error(`Stroke data returned ${response.status}`);
           const data = (await response.json()) as CharacterJson;
           if (active) setStrokeData(data);

@@ -27,10 +27,12 @@ function loadCharacterData(character: string) {
   const cached = characterDataCache.get(character);
   if (cached) return cached;
 
-  const request = fetch(`/hanzi-data/${encodeURIComponent(character)}`).then(async (response) => {
-    if (!response.ok) throw new Error(`Practice data returned ${response.status}`);
-    return (await response.json()) as CharacterJson;
-  });
+  const request = fetch(`/hanzi-data/${encodeURIComponent(character)}.json`).then(
+    async (response) => {
+      if (!response.ok) throw new Error(`Practice data returned ${response.status}`);
+      return (await response.json()) as CharacterJson;
+    },
+  );
   characterDataCache.set(character, request);
   return request;
 }
