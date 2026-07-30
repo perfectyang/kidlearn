@@ -28,8 +28,14 @@ import type { CharacterRecord } from "@/lib/characters";
 import { extractUniqueCharacters, matchesCharacterSearch } from "@/lib/characters";
 import { StrokeOrder } from "@/components/StrokeOrder";
 import { WritingPractice } from "@/components/WritingPractice";
+import { PinyinGarden } from "@/components/PinyinGarden";
+import { SchoolbookPinyin } from "@/components/SchoolbookPinyin";
+import {
+  pinyinAudioUrl,
+  pinyinReadingAudioKey,
+} from "@/lib/pinyin";
 
-type View = "today" | "scan" | "library";
+type View = "today" | "scan" | "library" | "pinyin";
 type Stats = { total: number; mastered: number; due: number };
 type LoadState = "idle" | "loading" | "ready" | "error";
 
@@ -76,7 +82,7 @@ function refreshMandarinVoice() {
   preferredMandarinVoice = chooseMandarinVoice(window.speechSynthesis.getVoices());
 }
 
-function speak(text: string) {
+function speak(text: string, rate = 0.9) {
   if (!("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
@@ -88,7 +94,7 @@ function speak(text: string) {
     utterance.voice = voice;
     utterance.lang = voice.lang;
   }
-  utterance.rate = 0.9;
+  utterance.rate = rate;
   utterance.pitch = 1.02;
   utterance.volume = 1;
   window.speechSynthesis.speak(utterance);
@@ -141,6 +147,33 @@ export default function Home() {
   const [cardMotion, setCardMotion] = useState<"" | "swipe-left" | "swipe-right">("");
   const inputRef = useRef<HTMLInputElement>(null);
   const cardDragStartRef = useRef<number | null>(null);
+  const characterAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const playCharacterPronunciation = useCallback((item: CharacterRecord) => {
+    const audioKey = pinyinReadingAudioKey(item.pinyin);
+    if (!audioKey) return;
+    characterAudioRef.current?.pause();
+    const audio = new Audio(pinyinAudioUrl(audioKey));
+    audio.preload = "auto";
+    audio.preservesPitch = true;
+    audio.playbackRate = 0.86;
+    audio.addEventListener(
+      "loadedmetadata",
+      () => {
+        if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+        const targetDuration = 1.15;
+        audio.playbackRate = Math.min(
+          0.92,
+          Math.max(0.78, audio.duration / targetDuration),
+        );
+      },
+      { once: true },
+    );
+    characterAudioRef.current = audio;
+    void audio.play().catch(() => {
+      setMessage(`“${item.character}”的真人读音暂时加载失败，请稍后重试。`);
+    });
+  }, []);
 
   const loadCharacters = useCallback(async () => {
     setLoadState("loading");
@@ -186,9 +219,13 @@ export default function Home() {
 
   useEffect(() => {
     if (detailIndex === null) return;
-    const character = characters[detailIndex]?.character;
-    if (character) speak(character);
-  }, [characters, detailIndex]);
+    const item = characters[detailIndex];
+    if (item) playCharacterPronunciation(item);
+  }, [characters, detailIndex, playCharacterPronunciation]);
+
+  useEffect(() => {
+    return () => characterAudioRef.current?.pause();
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -572,14 +609,14 @@ export default function Home() {
                     type="button"
                     onClick={(event) => {
                       event.stopPropagation();
-                      speak(item.character);
+                      playCharacterPronunciation(item);
                     }}
                     aria-label={`朗读${item.character}`}
                   >
                     <SpeakerHigh weight="fill" />
                   </button>
                   <div className="big-character">{item.character}</div>
-                  <p>{item.pinyin}</p>
+                  <p><SchoolbookPinyin value={item.pinyin} /></p>
                   <div className="review-actions">
                     <button
                       type="button"
@@ -857,7 +894,7 @@ export default function Home() {
                           <Play weight="fill" />
                         </span>
                         <strong>{item.character}</strong>
-                        <p>{item.pinyin}</p>
+                        <p><SchoolbookPinyin value={item.pinyin} /></p>
                         <span className="mastery-label">
                           {item.mastery === "mastered" ? "已掌握" : "学习中"}
                         </span>
@@ -881,6 +918,8 @@ export default function Home() {
           )}
         </section>
       )}
+
+      {view === "pinyin" && <PinyinGarden speak={speak} />}
 
       {detailIndex !== null && characters[detailIndex] && (
         <div
@@ -932,11 +971,17 @@ export default function Home() {
                 <div className="floating-card-learning">
                   <div className="floating-card-identity">
                     <strong>{characters[detailIndex].character}</strong>
-                    <p>{characters[detailIndex].pinyin}</p>
+                    <p>
+                      <SchoolbookPinyin
+                        value={characters[detailIndex].pinyin}
+                      />
+                    </p>
                     <button
                       className="floating-card-speak"
                       type="button"
-                      onClick={() => speak(characters[detailIndex].character)}
+                      onClick={() =>
+                        playCharacterPronunciation(characters[detailIndex])
+                      }
                     >
                       <SpeakerHigh weight="fill" />
                       点击朗读
@@ -975,6 +1020,14 @@ export default function Home() {
         >
           <BookOpenText weight={view === "library" ? "fill" : "regular"} />
           <span>字库</span>
+        </button>
+        <button
+          type="button"
+          className={view === "pinyin" ? "active" : ""}
+          onClick={() => setView("pinyin")}
+        >
+          <SpeakerHigh weight={view === "pinyin" ? "fill" : "regular"} />
+          <span>拼音</span>
         </button>
       </nav>
     </main>

@@ -1,0 +1,10 @@
+Mandarin syllable recordings are sourced from:
+https://github.com/hugolpz/audio-cmn
+
+Syllable speaker: Chen Wang
+Project curation and audio processing: Hugo Lopez / PLIDAM / INALCO
+License: Creative Commons Attribution-ShareAlike (CC BY-SA)
+
+The complete Mandarin syllable set is included so character-card pronunciation
+does not depend on voices installed on the learner's device.
+The 64k syllable set is used for the source project's optimal voice-recording quality.

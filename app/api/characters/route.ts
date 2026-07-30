@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { pinyin } from "pinyin-pro";
 import { ensureDatabase, getDb, sqliteDateToIso } from "@/lib/db";
 import { extractUniqueCharacters } from "@/lib/characters";
+import {
+  characterPronunciation,
+  charactersMatchingCorrectedPronunciation,
+} from "@/lib/character-pronunciation";
 
 type CharacterRow = {
   id: number;
@@ -24,7 +27,7 @@ function toCharacter(row: CharacterRow) {
   return {
     id: row.id,
     character: row.character,
-    pinyin: row.pinyin,
+    pinyin: characterPronunciation(row.character, row.pinyin),
     sourceText: row.source_text,
     mastery: row.mastery,
     reviewCount: row.review_count,
@@ -46,9 +49,16 @@ export async function GET(request: NextRequest) {
       filters.push("datetime(next_review_at) <= datetime('now')");
     }
     if (query) {
-      filters.push("(hanzi LIKE ? OR pinyin LIKE ? OR source_text LIKE ?)");
+      const correctedCharacters =
+        charactersMatchingCorrectedPronunciation(query);
+      const correctedFilter = correctedCharacters.length
+        ? ` OR hanzi IN (${correctedCharacters.map(() => "?").join(", ")})`
+        : "";
+      filters.push(
+        `(hanzi LIKE ? OR pinyin LIKE ? OR source_text LIKE ?${correctedFilter})`,
+      );
       const search = `%${query}%`;
-      values.push(search, search, search);
+      values.push(search, search, search, ...correctedCharacters);
     }
 
     const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
@@ -123,7 +133,7 @@ export async function POST(request: NextRequest) {
     const limitedCharacters = characters.slice(0, 80);
     const results = await db.batch(
       limitedCharacters.map((character) => {
-        const reading = pinyin(character, { toneType: "symbol" });
+        const reading = characterPronunciation(character);
         return {
           sql: `INSERT OR IGNORE INTO characters
                   (hanzi, pinyin, source_text, mastery, next_review_at)

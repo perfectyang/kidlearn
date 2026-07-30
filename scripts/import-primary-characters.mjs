@@ -6,6 +6,16 @@ import { curriculum, volumes } from "./primary-characters-data.mjs";
 
 const configuredPath = process.env.SQLITE_PATH?.trim() || "data/kidlearn.sqlite";
 const databasePath = path.resolve(process.cwd(), configuredPath);
+const pronunciationOverrides = JSON.parse(
+  fs.readFileSync(
+    path.join(
+      process.cwd(),
+      "data",
+      "primary-character-pronunciation-overrides.json",
+    ),
+    "utf8",
+  ),
+);
 fs.mkdirSync(path.dirname(databasePath), { recursive: true });
 
 const database = new Database(databasePath);
@@ -16,7 +26,8 @@ database.exec(
 );
 
 function pronunciation(hanzi) {
-  return pinyin(hanzi, { toneType: "symbol", type: "array" }).join(" ");
+  return pronunciationOverrides[hanzi]
+    ?? pinyin(hanzi, { toneType: "symbol", type: "array" }).join(" ");
 }
 
 const insertCharacter = database.prepare(
@@ -24,7 +35,7 @@ const insertCharacter = database.prepare(
    VALUES (?, ?, ?)
    ON CONFLICT(hanzi) DO UPDATE SET
      pinyin = excluded.pinyin
-   WHERE characters.pinyin = ''`,
+   WHERE characters.pinyin <> excluded.pinyin`,
 );
 const findCharacter = database.prepare(
   "SELECT id FROM characters WHERE hanzi = ?",

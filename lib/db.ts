@@ -54,6 +54,24 @@ const schema = `
   CREATE INDEX IF NOT EXISTS idx_textbook_volume
     ON textbook_characters(curriculum, grade, semester, position);
 
+  CREATE TABLE IF NOT EXISTS pinyin_learning_records (
+    item_key TEXT PRIMARY KEY,
+    mastery TEXT NOT NULL DEFAULT 'new'
+      CHECK (mastery IN ('new', 'learning', 'mastered', 'review')),
+    practice_count INTEGER NOT NULL DEFAULT 0,
+    correct_count INTEGER NOT NULL DEFAULT 0,
+    review_count INTEGER NOT NULL DEFAULT 0,
+    next_review_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS pinyin_mistakes (
+    item_key TEXT PRIMARY KEY,
+    error_count INTEGER NOT NULL DEFAULT 0,
+    last_activity TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
   CREATE TRIGGER IF NOT EXISTS trg_characters_updated_at
   AFTER UPDATE ON characters
   FOR EACH ROW

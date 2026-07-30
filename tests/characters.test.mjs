@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import pronunciationOverrides from "../data/primary-character-pronunciation-overrides.json" with { type: "json" };
 
 const pattern = /[\u3400-\u4dbf\u4e00-\u9fff]/gu;
 const extract = (text) => Array.from(new Set(text.match(pattern) ?? []));
@@ -35,4 +36,14 @@ test("a hanzi query can be treated as an exact character set", () => {
   const queryCharacters = extract("轿");
   assert.equal(queryCharacters.includes("轿"), true);
   assert.equal(queryCharacters.includes("国"), false);
+});
+
+test("uses textbook-context pronunciations for common polyphonic characters", () => {
+  assert.equal(pronunciationOverrides["了"], "le");
+  assert.equal(pronunciationOverrides["兴"], "xìng");
+  assert.equal(pronunciationOverrides["磨"], "mò");
+  assert.equal(pronunciationOverrides["坊"], "fáng");
+  assert.equal(pronunciationOverrides["咀"], "jǔ");
+  assert.equal(pronunciationOverrides["嚼"], "jué");
+  assert.equal(pronunciationOverrides["咳"], "ké");
 });

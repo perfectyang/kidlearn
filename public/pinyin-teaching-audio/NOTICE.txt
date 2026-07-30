@@ -1,0 +1,9 @@
+Pinyin teaching recordings are sourced from the downloadable pinyin resources
+published by Beijing Language and Culture University and exposed by:
+https://www.qqxiuzi.cn/zh/pinyin-fayin.php
+
+These recordings are used only for initials, finals, tones, and whole-syllable
+teaching in the Kidlearn pinyin module.
+
+The standalone ong final uses the independent teaching recording exposed by:
+https://123.5ikfc.com/pinyin/
