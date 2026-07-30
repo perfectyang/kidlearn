@@ -4,18 +4,19 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "backend:start": "docker compose up -d --remove-orphans db",
     "build": "next build",
-    "db:import-primary": "node --env-file=.env scripts/import-primary-characters.mjs",
+    "db:init": "node scripts/init-sqlite.mjs",
+    "db:import-primary": "node scripts/import-primary-characters.mjs",
+    "db:seed-turso": "node --env-file=.env.turso scripts/seed-turso.mjs",
     "start": "next start",
     "test:node": "node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@libsql/client": "^0.17.4",
     "@phosphor-icons/react": "^2.1.10",
     "@tesseract.js-data/chi_sim": "^1.0.0",
     "hanzi-writer": "^3.7.3",
     "hanzi-writer-data": "^2.0.1",
-    "mysql2": "^3.14.3",
     "next": "^15.4.4",
     "pinyin-pro": "^3.27.0",
     "react": "^19.1.0",
@@ -23,10 +24,13 @@
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.15.3",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
-    "typescript": "^5.8.3"
+    "better-sqlite3": "^12.11.1",
+    "typescript": "^5.8.3",
+    "vercel": "^58.4.0"
   },
   "overrides": {
     "postcss": "^8.5.18",

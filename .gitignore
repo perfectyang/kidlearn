@@ -1,3 +1,9 @@
 node_modules
 npm-debug.log*
 *.tsbuildinfo
+data/*.sqlite
+data/*.sqlite-shm
+data/*.sqlite-wal
+.env.turso
+.vercel
+.env*

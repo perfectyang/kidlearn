@@ -1,15 +1,14 @@
 # 字芽
 
-一个移动端优先的小学生识字 MVP。孩子可以拍摄书本、路牌或包装上的印刷体，在浏览器本地完成 OCR，确认后把单字加入 MySQL 识字库。
+一个移动端优先的小学生识字应用。孩子可以拍摄书本、路牌或包装上的印刷体，在浏览器本地完成 OCR，确认后把单字加入 SQLite 识字库。
 
 ## 隐私设计
 
 - OCR 使用 Tesseract.js 在浏览器 Web Worker 中运行。
-- 原始图片不会上传到后端，也不会写入 MySQL 或文件系统。
+- 原始图片不会上传到后端，也不会写入 SQLite 或文件系统。
 - 页面只使用临时 Blob URL 预览图片，离开识别流程后立即释放。
-- 后端只接收用户确认的汉字和最多 500 字的 OCR 来源文本。
-- Tesseract Worker、WASM 和中文模型均由本站同源提供，不依赖海外 CDN。
-- Tesseract 中文模型可能被浏览器缓存，以减少后续等待，但缓存内容不包含用户照片。
+- 后端只接收用户确认的汉字和最多 500 字的来源文本。
+- Tesseract Worker、WASM 和中文模型均由本站同源提供。
 
 ## 本地运行
 
@@ -19,79 +18,74 @@
    npm install
    ```
 
-2. 创建数据库和表：
+2. 初始化 SQLite：
 
    ```bash
-   mysql -u root -p < database/schema.sql
+   npm run db:init
    ```
 
-3. 创建环境变量：
+3. 如需自定义数据库位置，创建 `.env.local`：
 
    ```bash
    cp .env.example .env.local
    ```
 
-   修改 `.env.local` 中的 MySQL 账号和密码。
+   默认数据库文件是 `data/kidlearn.sqlite`。
 
-4. 启动：
+4. 如需重新导入小学 1–6 年级生字：
+
+   ```bash
+   npm run db:import-primary
+   ```
+
+5. 启动应用：
 
    ```bash
    npm run dev
    ```
 
-5. 打开 `http://localhost:3000`。手机摄像头在非 localhost 环境中需要 HTTPS。
+打开 `http://localhost:3000`。手机摄像头在非 localhost 环境中需要 HTTPS。
 
-## 使用 Docker Compose 启动
+## SQLite 数据
 
-Docker Compose 只启动 `db` 数据库容器。数据库默认绑定到本机
-`127.0.0.1:3307`，可通过 `MYSQL_HOST_PORT` 修改。Next.js 页面和
-API 不进入 Docker，仍在本机通过 `npm run dev` 启动。
+- 数据库结构定义在 `database/schema.sql`。
+- 应用首次启动时也会自动创建缺失的表和索引。
+- 数据文件、WAL 文件和共享内存文件位于 `data/`，已从 Git 中忽略。
+- 备份时复制 `data/kidlearn.sqlite` 即可；应用运行期间备份时应同时保留同名的 `-wal` 文件，或先停止应用。
+- 健康检查地址为 `GET /api/health`，成功时会返回 `engine: "sqlite"`。
 
-1. 创建 Docker 环境变量：
+## 部署到 Vercel
 
-   ```bash
-   cp .env.docker.example .env
-   ```
+项目根目录包含 `vercel.json`，Vercel 会使用 `npm ci` 安装依赖并执行
+`npm run build`。OCR 模型和笔顺数据接口也配置了长期缓存响应头。
 
-   正式使用前请修改 `.env` 中的两个数据库密码。
+Vercel Functions 的本地文件系统不能持久保存 SQLite 写入，因此线上环境使用
+Turso Cloud 提供的 Serverless SQLite：
 
-2. 启动 MySQL：
-
-   ```bash
-   npm run backend:start
-   ```
-
-3. 查看服务状态：
-
-   ```bash
-   docker compose ps
-   docker compose logs -f db
-   ```
-
-4. 在另一个终端启动 Next.js：
+1. 在 Vercel 项目的 **Storage / Marketplace** 中安装 **Turso Cloud**。
+2. 创建一个数据库并连接到当前项目。Vercel 会自动注入
+   `TURSO_DATABASE_URL` 和 `TURSO_AUTH_TOKEN`。
+3. 在项目目录拉取环境变量：
 
    ```bash
-   npm run dev
+   npx vercel env pull .env.turso
    ```
 
-   然后打开 `http://localhost:3000`。
-
-5. 停止服务：
+4. 把本地 SQLite 的现有数据首次导入空 Turso 数据库：
 
    ```bash
-   docker compose down
+   npm run db:seed-turso
    ```
 
-MySQL 数据保存在 `mysql_data` 命名卷中，普通的 `docker compose down` 不会删除数据。建表脚本只会在数据库卷第一次初始化时执行。
+   为保护线上数据，目标数据库非空时脚本会停止，不会覆盖。
 
-如果只想进入容器查看数据库：
+5. 重新部署生产环境：
 
-```bash
-docker compose exec db mysql -u kidlearn -p kidlearn
-```
+   ```bash
+   npx vercel --prod
+   ```
 
-健康检查地址为 `GET /api/health`，只有本机 Next.js 和 Docker MySQL
-都可用时才返回 `200`。
+本地未配置 Turso 时仍使用 `data/kidlearn.sqlite`，不影响原来的开发方式。
 
 ## 当前功能
 
@@ -99,11 +93,13 @@ docker compose exec db mysql -u kidlearn -p kidlearn
 - 免费中文 OCR
 - 单字去重与人工勾选
 - 汉字拼音自动生成
-- MySQL 识字库
-- 汉字搜索与语音朗读
-- 简单的间隔复习
+- SQLite 识字库
+- 按来源分类展示
+- 汉字搜索、语音朗读和笔顺演示
+- 书写练习
+- 间隔复习
 - 移动端布局、暗色模式、减少动态效果支持
 
-## 生产建议
+## 生产提示
 
-首次识别时浏览器需要从本站加载 Tesseract Worker、WASM 和精简中文模型，之后会使用浏览器缓存。OCR 仍完全在浏览器本地运行，不会上传用户照片。
+SQLite 适合当前单机或单实例部署。若部署到无持久磁盘或多实例平台，需要为 `SQLITE_PATH` 配置持久化共享存储，或改用支持多实例的数据库服务。

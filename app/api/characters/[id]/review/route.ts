@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { ResultSetHeader, RowDataPacket } from "mysql2";
-import { db } from "@/lib/db";
+import { ensureDatabase, getDb } from "@/lib/db";
 
 type Params = { params: Promise<{ id: string }> };
+type ReviewRow = { review_count: number };
 
 export async function POST(request: NextRequest, { params }: Params) {
   const { id: rawId } = await params;
@@ -13,50 +13,64 @@ export async function POST(request: NextRequest, { params }: Params) {
   }
 
   try {
+    await ensureDatabase();
+    const db = getDb();
     const body = (await request.json()) as { result?: unknown };
     const result = body.result;
     if (result !== "again" && result !== "know") {
       return NextResponse.json({ message: "无效的复习结果。" }, { status: 400 });
     }
 
-    const connection = await db.getConnection();
+    const transaction = await db.transaction("write");
     try {
-      await connection.beginTransaction();
-      const [rows] = await connection.query<RowDataPacket[]>(
-        "SELECT review_count FROM characters WHERE id = ? FOR UPDATE",
-        [id],
-      );
-      if (!rows.length) {
-        await connection.rollback();
+      const query = await transaction.execute({
+        sql: "SELECT review_count FROM characters WHERE id = ?",
+        args: [id],
+      });
+      const row = query.rows[0] as unknown as ReviewRow | undefined;
+      if (!row) {
+        await transaction.rollback();
         return NextResponse.json({ message: "没有找到这个字。" }, { status: 404 });
       }
 
-      const nextCount = Number(rows[0].review_count) + 1;
+      const nextCount = Number(row.review_count) + 1;
       const intervals = [1, 2, 4, 7, 15, 30];
-      const days = result === "again" ? 0 : intervals[Math.min(nextCount - 1, intervals.length - 1)];
+      const days =
+        result === "again"
+          ? 0
+          : intervals[Math.min(nextCount - 1, intervals.length - 1)];
       const mastery =
-        result === "again" ? "review" : nextCount >= 4 ? "mastered" : "learning";
+        result === "again"
+          ? "review"
+          : nextCount >= 4
+            ? "mastered"
+            : "learning";
 
-      const [update] = await connection.execute<ResultSetHeader>(
-        `UPDATE characters
-         SET mastery = ?,
-             review_count = ?,
-             next_review_at = DATE_ADD(NOW(), INTERVAL ? DAY)
-         WHERE id = ?`,
-        [mastery, nextCount, days, id],
-      );
-      await connection.execute(
-        "INSERT INTO review_logs (character_id, result) VALUES (?, ?)",
-        [id, result],
-      );
-      await connection.commit();
+      const update = await transaction.execute({
+        sql:
+          `UPDATE characters
+           SET mastery = ?,
+               review_count = ?,
+               next_review_at = datetime('now', ?)
+           WHERE id = ?`,
+        args: [mastery, nextCount, `+${days} days`, id],
+      });
+      await transaction.execute({
+        sql: "INSERT INTO review_logs (character_id, result) VALUES (?, ?)",
+        args: [id, result],
+      });
+      await transaction.commit();
 
-      return NextResponse.json({ updated: update.affectedRows === 1, mastery, days });
+      return NextResponse.json({
+        updated: update.rowsAffected === 1,
+        mastery,
+        days,
+      });
     } catch (error) {
-      await connection.rollback();
+      await transaction.rollback();
       throw error;
     } finally {
-      connection.release();
+      transaction.close();
     }
   } catch (error) {
     console.error("Failed to save review", error);
