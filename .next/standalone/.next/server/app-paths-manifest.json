@@ -1,0 +1,10 @@
+{
+  "/api/characters/route": "app/api/characters/route.js",
+  "/api/characters/[id]/review/route": "app/api/characters/[id]/review/route.js",
+  "/manifest.webmanifest/route": "app/manifest.webmanifest/route.js",
+  "/_not-found/page": "app/_not-found/page.js",
+  "/api/health/route": "app/api/health/route.js",
+  "/hanzi-data/[character]/route": "app/hanzi-data/[character]/route.js",
+  "/ocr-assets/[...asset]/route": "app/ocr-assets/[...asset]/route.js",
+  "/page": "app/page.js"
+}

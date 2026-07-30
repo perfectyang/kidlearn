@@ -1,50 +1,43 @@
-import mysql from "mysql2/promise";
+import fs from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
 import { pinyin } from "pinyin-pro";
 import { curriculum, volumes } from "./primary-characters-data.mjs";
 
-const dbConfig = {
-  host: process.env.MYSQL_HOST ?? "127.0.0.1",
-  port: Number(process.env.MYSQL_PORT ?? 3306),
-  user: process.env.MYSQL_USER ?? "root",
-  password: process.env.MYSQL_PASSWORD ?? "",
-  database: process.env.MYSQL_DATABASE ?? "kidlearn",
-  charset: "utf8mb4",
-};
+const configuredPath = process.env.SQLITE_PATH?.trim() || "data/kidlearn.sqlite";
+const databasePath = path.resolve(process.cwd(), configuredPath);
+fs.mkdirSync(path.dirname(databasePath), { recursive: true });
 
-const createMappingTableSql = `
-  CREATE TABLE IF NOT EXISTS textbook_characters (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    character_id BIGINT UNSIGNED NOT NULL,
-    curriculum VARCHAR(64) NOT NULL,
-    grade TINYINT UNSIGNED NOT NULL,
-    semester ENUM('上册', '下册') NOT NULL,
-    position INT UNSIGNED NOT NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_textbook_character (
-      curriculum,
-      grade,
-      semester,
-      character_id
-    ),
-    KEY idx_textbook_volume (curriculum, grade, semester, position),
-    CONSTRAINT fk_textbook_character
-      FOREIGN KEY (character_id) REFERENCES characters(id)
-      ON DELETE CASCADE,
-    CONSTRAINT chk_textbook_grade CHECK (grade BETWEEN 1 AND 6)
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-`;
+const database = new Database(databasePath);
+database.pragma("foreign_keys = ON");
+database.pragma("journal_mode = WAL");
+database.exec(
+  fs.readFileSync(path.join(process.cwd(), "database/schema.sql"), "utf8"),
+);
 
 function pronunciation(hanzi) {
   return pinyin(hanzi, { toneType: "symbol", type: "array" }).join(" ");
 }
 
-const connection = await mysql.createConnection(dbConfig);
+const insertCharacter = database.prepare(
+  `INSERT INTO characters (hanzi, pinyin, source_text)
+   VALUES (?, ?, ?)
+   ON CONFLICT(hanzi) DO UPDATE SET
+     pinyin = excluded.pinyin
+   WHERE characters.pinyin = ''`,
+);
+const findCharacter = database.prepare(
+  "SELECT id FROM characters WHERE hanzi = ?",
+);
+const insertMapping = database.prepare(
+  `INSERT INTO textbook_characters
+     (character_id, curriculum, grade, semester, position)
+   VALUES (?, ?, ?, ?, ?)
+   ON CONFLICT(curriculum, grade, semester, character_id) DO UPDATE SET
+     position = MIN(position, excluded.position)`,
+);
 
-try {
-  await connection.beginTransaction();
-  await connection.query(createMappingTableSql);
-
+const importVolumes = database.transaction(() => {
   let sourceEntries = 0;
   let volumeEntries = 0;
   const warnings = [];
@@ -68,58 +61,51 @@ try {
 
     for (const hanzi of uniqueCharacters) {
       const sourceText = `${curriculum}·${volume.grade}年级${volume.semester}`;
-      const [result] = await connection.execute(
-        `INSERT INTO characters (hanzi, pinyin, source_text)
-         VALUES (?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           id = LAST_INSERT_ID(id),
-           pinyin = IF(pinyin = '', VALUES(pinyin), pinyin)`,
-        [hanzi, pronunciation(hanzi), sourceText],
-      );
-
-      await connection.execute(
-        `INSERT INTO textbook_characters
-          (character_id, curriculum, grade, semester, position)
-         VALUES (?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           position = LEAST(position, VALUES(position))`,
-        [
-          result.insertId,
-          curriculum,
-          volume.grade,
-          volume.semester,
-          firstPosition.get(hanzi),
-        ],
+      insertCharacter.run(hanzi, pronunciation(hanzi), sourceText);
+      const row = findCharacter.get(hanzi);
+      insertMapping.run(
+        row.id,
+        curriculum,
+        volume.grade,
+        volume.semester,
+        firstPosition.get(hanzi),
       );
     }
   }
 
-  await connection.commit();
+  return { sourceEntries, volumeEntries, warnings };
+});
 
-  const [[characterCount]] = await connection.query(
-    "SELECT COUNT(*) AS total FROM characters",
-  );
-  const [[curriculumCount]] = await connection.execute(
-    `SELECT COUNT(DISTINCT character_id) AS uniqueCharacters,
-            COUNT(*) AS volumeMappings
-       FROM textbook_characters
-      WHERE curriculum = ?`,
-    [curriculum],
-  );
-  const [byVolume] = await connection.execute(
-    `SELECT grade, semester, COUNT(*) AS characters
-       FROM textbook_characters
-      WHERE curriculum = ?
-      GROUP BY grade, semester
-      ORDER BY grade, FIELD(semester, '上册', '下册')`,
-    [curriculum],
-  );
+try {
+  const imported = importVolumes();
+  const characterCount = database
+    .prepare("SELECT COUNT(*) AS total FROM characters")
+    .get();
+  const curriculumCount = database
+    .prepare(
+      `SELECT COUNT(DISTINCT character_id) AS uniqueCharacters,
+              COUNT(*) AS volumeMappings
+         FROM textbook_characters
+        WHERE curriculum = ?`,
+    )
+    .get(curriculum);
+  const byVolume = database
+    .prepare(
+      `SELECT grade, semester, COUNT(*) AS characters
+         FROM textbook_characters
+        WHERE curriculum = ?
+        GROUP BY grade, semester
+        ORDER BY grade,
+          CASE semester WHEN '上册' THEN 0 ELSE 1 END`,
+    )
+    .all(curriculum);
 
   console.log(
     JSON.stringify(
       {
+        databasePath,
         curriculum,
-        sourceEntries,
+        sourceEntries: imported.sourceEntries,
         uniqueCurriculumCharacters: Number(curriculumCount.uniqueCharacters),
         volumeMappings: Number(curriculumCount.volumeMappings),
         databaseCharacters: Number(characterCount.total),
@@ -128,15 +114,12 @@ try {
           semester: row.semester,
           characters: Number(row.characters),
         })),
-        warnings,
+        warnings: imported.warnings,
       },
       null,
       2,
     ),
   );
-} catch (error) {
-  await connection.rollback();
-  throw error;
 } finally {
-  await connection.end();
+  database.close();
 }

@@ -1,18 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { pinyin } from "pinyin-pro";
-import { db } from "@/lib/db";
+import { ensureDatabase, getDb, sqliteDateToIso } from "@/lib/db";
 import { extractUniqueCharacters } from "@/lib/characters";
 
-type CharacterRow = RowDataPacket & {
+type CharacterRow = {
   id: number;
   character: string;
   pinyin: string;
   source_text: string;
   mastery: "new" | "learning" | "mastered" | "review";
   review_count: number;
-  next_review_at: Date;
-  created_at: Date;
+  next_review_at: string;
+  created_at: string;
+};
+
+type StatsRow = {
+  total: number;
+  mastered: number;
+  due: number;
 };
 
 function toCharacter(row: CharacterRow) {
@@ -23,20 +28,22 @@ function toCharacter(row: CharacterRow) {
     sourceText: row.source_text,
     mastery: row.mastery,
     reviewCount: row.review_count,
-    nextReviewAt: row.next_review_at.toISOString(),
-    createdAt: row.created_at.toISOString(),
+    nextReviewAt: sqliteDateToIso(row.next_review_at),
+    createdAt: sqliteDateToIso(row.created_at),
   };
 }
 
 export async function GET(request: NextRequest) {
   try {
+    await ensureDatabase();
+    const db = getDb();
     const mode = request.nextUrl.searchParams.get("mode");
     const query = request.nextUrl.searchParams.get("q")?.trim() ?? "";
-    const values: unknown[] = [];
+    const values: string[] = [];
     const filters: string[] = [];
 
     if (mode === "review") {
-      filters.push("next_review_at <= NOW()");
+      filters.push("datetime(next_review_at) <= datetime('now')");
     }
     if (query) {
       filters.push("(hanzi LIKE ? OR pinyin LIKE ? OR source_text LIKE ?)");
@@ -45,45 +52,47 @@ export async function GET(request: NextRequest) {
     }
 
     const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
-    const [rows] = await db.query<CharacterRow[]>(
-      `SELECT id, hanzi AS \`character\`, pinyin, source_text, mastery, review_count,
-              next_review_at, created_at
-       FROM characters
-       ${where}
-       ORDER BY
-         CASE mastery
-           WHEN 'review' THEN 0
-           WHEN 'new' THEN 1
-           WHEN 'learning' THEN 2
-           ELSE 3
-         END,
-         next_review_at ASC,
-         created_at DESC
-       LIMIT 3000`,
-      values,
-    );
+    const result = await db.execute({
+      sql:
+        `SELECT id, hanzi AS character, pinyin, source_text, mastery, review_count,
+                next_review_at, created_at
+         FROM characters
+         ${where}
+         ORDER BY
+           CASE mastery
+             WHEN 'review' THEN 0
+             WHEN 'new' THEN 1
+             WHEN 'learning' THEN 2
+             ELSE 3
+           END,
+           datetime(next_review_at) ASC,
+           datetime(created_at) DESC
+         LIMIT 3000`,
+      args: values,
+    });
+    const rows = result.rows as unknown as CharacterRow[];
 
-    const [statsRows] = await db.query<RowDataPacket[]>(
-      `SELECT
-         COUNT(*) AS total,
-         SUM(mastery = 'mastered') AS mastered,
-         SUM(next_review_at <= NOW()) AS due
-       FROM characters`,
+    const statsResult = await db.execute(
+        `SELECT
+           COUNT(*) AS total,
+           COALESCE(SUM(CASE WHEN mastery = 'mastered' THEN 1 ELSE 0 END), 0) AS mastered,
+           COALESCE(SUM(CASE WHEN datetime(next_review_at) <= datetime('now') THEN 1 ELSE 0 END), 0) AS due
+         FROM characters`,
     );
-    const stats = statsRows[0] ?? { total: 0, mastered: 0, due: 0 };
+    const stats = statsResult.rows[0] as unknown as StatsRow;
 
     return NextResponse.json({
       characters: rows.map(toCharacter),
       stats: {
-        total: Number(stats.total ?? 0),
-        mastered: Number(stats.mastered ?? 0),
-        due: Number(stats.due ?? 0),
+        total: Number(stats.total),
+        mastered: Number(stats.mastered),
+        due: Number(stats.due),
       },
     });
   } catch (error) {
     console.error("Failed to load characters", error);
     return NextResponse.json(
-      { message: "暂时无法读取识字库，请检查 MySQL 连接。" },
+      { message: "暂时无法读取识字库，请检查 SQLite 数据库文件。" },
       { status: 500 },
     );
   }
@@ -91,6 +100,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    await ensureDatabase();
+    const db = getDb();
     const body = (await request.json()) as {
       characters?: unknown;
       sourceText?: unknown;
@@ -109,33 +120,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const connection = await db.getConnection();
-    try {
-      await connection.beginTransaction();
-      let added = 0;
-
-      for (const character of characters.slice(0, 80)) {
+    const limitedCharacters = characters.slice(0, 80);
+    const results = await db.batch(
+      limitedCharacters.map((character) => {
         const reading = pinyin(character, { toneType: "symbol" });
-        const [result] = await connection.execute<ResultSetHeader>(
-          `INSERT IGNORE INTO characters
-             (hanzi, pinyin, source_text, mastery, next_review_at)
-           VALUES (?, ?, ?, 'new', NOW())`,
-          [character, reading, sourceText],
-        );
-        added += result.affectedRows;
-      }
+        return {
+          sql: `INSERT OR IGNORE INTO characters
+                  (hanzi, pinyin, source_text, mastery, next_review_at)
+                VALUES (?, ?, ?, 'new', CURRENT_TIMESTAMP)`,
+          args: [character, reading, sourceText],
+        };
+      }),
+      "write",
+    );
+    const added = results.reduce((sum, result) => sum + result.rowsAffected, 0);
 
-      await connection.commit();
-      return NextResponse.json({
-        added,
-        skipped: characters.length - added,
-      });
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
+    return NextResponse.json({
+      added,
+      skipped: characters.length - added,
+    });
   } catch (error) {
     console.error("Failed to save characters", error);
     return NextResponse.json(

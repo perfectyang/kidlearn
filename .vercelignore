@@ -1,0 +1,11 @@
+.git
+.agents
+.next
+.env
+.env.local
+.env.*.local
+data
+npm-debug.log*
+tests
+skills-lock.json
+*.tsbuildinfo

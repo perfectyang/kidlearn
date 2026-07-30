@@ -542,7 +542,7 @@ export default function Home() {
             <div className="empty-state">
               <BookOpenText />
               <h3>识字库还没有连接好</h3>
-              <p>检查 MySQL 配置后再试一次。</p>
+              <p>检查 SQLite 数据库文件后再试一次。</p>
               <button type="button" onClick={() => void loadCharacters()}>
                 <ArrowClockwise /> 重新读取
               </button>
