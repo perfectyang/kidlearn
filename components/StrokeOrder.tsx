@@ -5,6 +5,8 @@ import HanziWriter, { type CharacterJson } from "hanzi-writer";
 
 type StrokeOrderProps = {
   character: string;
+  examples?: string[];
+  examplesLabel?: string;
 };
 
 type CharacterWords = Record<string, string[]>;
@@ -18,7 +20,11 @@ function loadCharacterWords() {
   return characterWordsPromise;
 }
 
-export function StrokeOrder({ character }: StrokeOrderProps) {
+export function StrokeOrder({
+  character,
+  examples,
+  examplesLabel = "组词",
+}: StrokeOrderProps) {
   const targetRef = useRef<HTMLDivElement>(null);
   const writerRef = useRef<HanziWriter | null>(null);
   const [strokeData, setStrokeData] = useState<CharacterJson | null>(null);
@@ -27,6 +33,10 @@ export function StrokeOrder({ character }: StrokeOrderProps) {
   const [isPlaying, setIsPlaying] = useState(true);
 
   useEffect(() => {
+    if (examples) {
+      setWords(examples.slice(0, 5));
+      return;
+    }
     let active = true;
     setWords(null);
     void loadCharacterWords()
@@ -39,7 +49,7 @@ export function StrokeOrder({ character }: StrokeOrderProps) {
     return () => {
       active = false;
     };
-  }, [character]);
+  }, [character, examples]);
 
   useEffect(() => {
     const target = targetRef.current;
@@ -155,8 +165,8 @@ export function StrokeOrder({ character }: StrokeOrderProps) {
           </div>
         )}
       </div>
-      <div className="stroke-order-words" aria-label={`${character}的组词`}>
-        <strong>组词</strong>
+      <div className="stroke-order-words" aria-label={`${character}的${examplesLabel}`}>
+        <strong>{examplesLabel}</strong>
         {words?.length ? (
           <div>
             {words.map((word) => <span key={word}>{word}</span>)}

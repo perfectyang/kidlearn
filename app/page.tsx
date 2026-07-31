@@ -11,6 +11,7 @@ import {
   Leaf,
   MagnifyingGlass,
   Plus,
+  PuzzlePiece,
   SpeakerHigh,
   Sparkle,
   X,
@@ -31,6 +32,7 @@ import { extractUniqueCharacters, matchesCharacterSearch } from "@/lib/character
 import { StrokeOrder } from "@/components/StrokeOrder";
 import { WritingPractice } from "@/components/WritingPractice";
 import { PinyinGarden } from "@/components/PinyinGarden";
+import { RadicalGarden } from "@/components/RadicalGarden";
 import { SchoolbookPinyin } from "@/components/SchoolbookPinyin";
 import {
   pinyinAudioUrl,
@@ -41,8 +43,9 @@ import {
   normalizeSourceCategory,
   sourceCategoryLabel,
 } from "@/lib/source-category";
+import { radicalForCharacter } from "@/lib/radicals";
 
-type View = "today" | "scan" | "library" | "pinyin";
+type View = "today" | "scan" | "library" | "radicals" | "pinyin";
 type Stats = { total: number; mastered: number; due: number };
 type LoadState = "idle" | "loading" | "ready" | "error";
 type SourceCategory = { name: string; count: number };
@@ -271,6 +274,9 @@ export default function Home() {
   const [practiceReadyCharacter, setPracticeReadyCharacter] = useState<
     string | null
   >(null);
+  const [requestedRadicalId, setRequestedRadicalId] = useState<string | null>(
+    null,
+  );
   const inputRef = useRef<HTMLInputElement>(null);
   const characterCardRef = useRef<HTMLDivElement>(null);
   const cardDragStartRef = useRef<number | null>(null);
@@ -281,6 +287,13 @@ export default function Home() {
   const characterAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeDetailCharacter =
     detailIndex === null ? null : characters[detailIndex]?.character ?? null;
+  const activeDetailRadical = activeDetailCharacter
+    ? radicalForCharacter(activeDetailCharacter)
+    : null;
+  const consumeRadicalRequest = useCallback(
+    () => setRequestedRadicalId(null),
+    [],
+  );
 
   const playCharacterPronunciation = useCallback((item: CharacterRecord) => {
     const audioKey = pinyinReadingAudioKey(item.pinyin);
@@ -944,6 +957,14 @@ export default function Home() {
     });
   }
 
+  function openCharacterRadical() {
+    if (!activeDetailRadical) return;
+    const radicalId = activeDetailRadical.id;
+    closeCharacterCard();
+    setRequestedRadicalId(radicalId);
+    setView("radicals");
+  }
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -1543,6 +1564,16 @@ export default function Home() {
                       <SpeakerHigh weight="fill" />
                       点击朗读
                     </button>
+                    {activeDetailRadical && (
+                      <button
+                        className="floating-card-radical-link"
+                        type="button"
+                        onClick={openCharacterRadical}
+                      >
+                        <PuzzlePiece weight="fill" />
+                        部首 {activeDetailRadical.symbol} · {activeDetailRadical.name}
+                      </button>
+                    )}
                   </div>
                   {strokeReadyCharacter ===
                   characters[detailIndex].character ? (
@@ -1597,6 +1628,14 @@ export default function Home() {
         </div>
       )}
 
+      {view === "radicals" && (
+        <RadicalGarden
+          isMobileLayout={isMobileLayout}
+          requestedRadicalId={requestedRadicalId}
+          onRequestConsumed={consumeRadicalRequest}
+        />
+      )}
+
       {showCardCoachmark && (
         <aside className="card-open-coachmark" role="status">
           <ArrowsOut weight="bold" />
@@ -1635,6 +1674,14 @@ export default function Home() {
         >
           <BookOpenText weight={view === "library" ? "fill" : "regular"} />
           <span>字库</span>
+        </button>
+        <button
+          type="button"
+          className={view === "radicals" ? "active" : ""}
+          onClick={() => setView("radicals")}
+        >
+          <PuzzlePiece weight={view === "radicals" ? "fill" : "regular"} />
+          <span>偏旁</span>
         </button>
         <button
           type="button"

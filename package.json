@@ -11,6 +11,7 @@
     "audio:audit": "node scripts/audit-pinyin-audio.mjs",
     "audio:generate": "node scripts/generate-cosyvoice-audio.mjs",
     "audio:sample:azure": "node scripts/generate-azure-speech-samples.mjs",
+    "font:strokes": "node scripts/build-stroke-font.mjs",
     "start": "next start",
     "test:node": "node --test tests/*.test.mjs"
   },
@@ -32,6 +33,8 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "better-sqlite3": "^12.11.1",
+    "opentype.js": "^2.0.0",
+    "potrace": "^2.1.8",
     "typescript": "^5.8.3"
   },
   "overrides": {

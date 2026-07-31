@@ -200,16 +200,10 @@ function strokeKindScore(expected: StrokeKind, actual: StrokeKind) {
   if (expected === "curve" && ["down", "down-left", "down-right"].includes(actual)) {
     return 0.58;
   }
-  if (
-    expected === "down" &&
-    ["down-left", "down-right", "curve"].includes(actual)
-  ) {
+  if (expected === "down" && ["down-left", "down-right", "curve"].includes(actual)) {
     return 0.68;
   }
-  if (
-    ["down-left", "down-right"].includes(expected) &&
-    ["down", "curve"].includes(actual)
-  ) {
+  if (["down-left", "down-right"].includes(expected) && ["down", "curve"].includes(actual)) {
     return 0.58;
   }
   return 0;
@@ -262,11 +256,7 @@ function nearbyFraction(
         if (targetY < 0 || targetY >= height) continue;
         for (let offsetX = -radiusX; offsetX <= radiusX; offsetX += 1) {
           const targetX = x + offsetX;
-          if (
-            targetX >= 0 &&
-            targetX < width &&
-            target[targetY * width + targetX]
-          ) {
+          if (targetX >= 0 && targetX < width && target[targetY * width + targetX]) {
             found = true;
             break;
           }
@@ -302,11 +292,7 @@ function nearbyFractionInRange(
         if (targetY < 0 || targetY >= height) continue;
         for (let offsetX = -radiusX; offsetX <= radiusX; offsetX += 1) {
           const targetX = x + offsetX;
-          if (
-            targetX >= startX &&
-            targetX <= endX &&
-            target[targetY * width + targetX]
-          ) {
+          if (targetX >= startX && targetX <= endX && target[targetY * width + targetX]) {
             found = true;
             break;
           }
@@ -328,9 +314,7 @@ async function gradePinyin(
   const letters = [...normalizedSymbol];
   const context = canvas.getContext("2d", { willReadFrequently: true });
   const bounds = canvas.getBoundingClientRect();
-  const guideText = canvas.parentElement?.querySelector<SVGTextElement>(
-    ".pinyin-copy-guide text",
-  );
+  const guideText = canvas.parentElement?.querySelector<SVGTextElement>(".pinyin-copy-guide text");
   if (!context || !bounds.width || !bounds.height || !guideText) {
     return { status: "incorrect", score: 0, message: "请重新写一次" };
   }
@@ -365,9 +349,7 @@ async function gradePinyin(
   target.restore();
 
   const inkMask = alphaMask(context.getImageData(0, 0, canvas.width, canvas.height));
-  const targetMask = alphaMask(
-    target.getImageData(0, 0, targetCanvas.width, targetCanvas.height),
-  );
+  const targetMask = alphaMask(target.getImageData(0, 0, targetCanvas.width, targetCanvas.height));
   const inkBounds = maskBounds(inkMask, canvas.width, canvas.height);
   const targetBounds = maskBounds(targetMask, canvas.width, canvas.height);
   if (!inkBounds || !targetBounds || inkBounds.pixels < 24) {
@@ -426,67 +408,49 @@ async function gradePinyin(
   const letterShapes = checkPinyinLetterShapes(letterShapeMetrics);
 
   const centerDifference =
-    Math.abs(
-      (inkBounds.top + inkBounds.bottom - targetBounds.top - targetBounds.bottom) / 2,
-    ) / canvas.height;
+    Math.abs((inkBounds.top + inkBounds.bottom - targetBounds.top - targetBounds.bottom) / 2) /
+    canvas.height;
   const heightDifference =
-    Math.abs(
-      inkBounds.bottom -
-        inkBounds.top -
-        (targetBounds.bottom - targetBounds.top),
-    ) / canvas.height;
+    Math.abs(inkBounds.bottom - inkBounds.top - (targetBounds.bottom - targetBounds.top)) /
+    canvas.height;
   const gridScore = clamp(
-    1 -
-      Math.max(0, centerDifference - 0.025) * 3.2 -
-      Math.max(0, heightDifference - 0.07) * 1.8,
+    1 - Math.max(0, centerDifference - 0.025) * 3.2 - Math.max(0, heightDifference - 0.07) * 1.8,
   );
-  const verticalZones = checkPinyinVerticalZones(
-    targetBounds,
-    inkBounds,
-    canvas.height,
-  );
+  const verticalZones = checkPinyinVerticalZones(targetBounds, inkBounds, canvas.height);
 
-  const expectedStrokeCounts = letters.map(
-    (letter) => PINYIN_STROKE_COUNTS[letter] ?? 1,
-  );
+  const expectedStrokeCounts = letters.map((letter) => PINYIN_STROKE_COUNTS[letter] ?? 1);
   const expectedStrokes = letters.reduce(
     (total, letter) => total + (PINYIN_STROKE_COUNTS[letter] ?? 1),
     0,
   );
-  const expectedPattern = letters.flatMap(
-    (letter) => PINYIN_STROKE_PATTERNS[letter] ?? ["curve"],
-  );
+  const expectedPattern = letters.flatMap((letter) => PINYIN_STROKE_PATTERNS[letter] ?? ["curve"]);
   const meaningfulStrokes = strokes.filter(
     (stroke) => stroke.points.length === 1 || pathLength(stroke.points) >= 3,
   );
   const countScore = clamp(
-    1 - (Math.abs(meaningfulStrokes.length - expectedStrokes) / Math.max(2, expectedStrokes)) * 0.65,
+    1 -
+      (Math.abs(meaningfulStrokes.length - expectedStrokes) / Math.max(2, expectedStrokes)) * 0.65,
   );
   const centers = meaningfulStrokes.map(
-    (stroke) =>
-      stroke.points.reduce((total, point) => total + point.x, 0) /
-      stroke.points.length,
+    (stroke) => stroke.points.reduce((total, point) => total + point.x, 0) / stroke.points.length,
   );
   const backwardsLimit = canvas.width / Math.max(3, letters.length * 2);
-  const backtracks = centers.slice(1).filter(
-    (center, index) => center < centers[index] - backwardsLimit,
-  ).length;
-  const progressionScore =
-    centers.length < 2 ? 1 : clamp(1 - backtracks / (centers.length - 1));
+  const backtracks = centers
+    .slice(1)
+    .filter((center, index) => center < centers[index] - backwardsLimit).length;
+  const progressionScore = centers.length < 2 ? 1 : clamp(1 - backtracks / (centers.length - 1));
   const actualPattern = meaningfulStrokes.map(strokeKind);
   const directionScore =
     actualPattern.length === expectedPattern.length
       ? expectedPattern.reduce(
-          (total, expected, index) =>
-            total + strokeKindScore(expected, actualPattern[index]),
+          (total, expected, index) => total + strokeKindScore(expected, actualPattern[index]),
           0,
         ) / Math.max(1, expectedPattern.length)
       : 0.55;
   const firstWrongStrokeIndex =
     actualPattern.length === expectedPattern.length
       ? expectedPattern.findIndex(
-          (expected, index) =>
-            strokeKindScore(expected, actualPattern[index]) < 0.55,
+          (expected, index) => strokeKindScore(expected, actualPattern[index]) < 0.55,
         )
       : -1;
   let wrongStrokeLetter = "";
@@ -500,21 +464,14 @@ async function gradePinyin(
       }
     }
   }
-  const letterOrderScore = scorePinyinLetterOrder(
-    expectedStrokeCounts,
-    centers,
-    letterLayouts,
-  );
+  const letterOrderScore = scorePinyinLetterOrder(expectedStrokeCounts, centers, letterLayouts);
   const strokeGeometry = checkPinyinStrokeGeometry(
     letters,
     expectedStrokeCounts,
     meaningfulStrokes,
   );
   const orderScore =
-    countScore * 0.3 +
-    progressionScore * 0.15 +
-    directionScore * 0.25 +
-    letterOrderScore * 0.3;
+    countScore * 0.3 + progressionScore * 0.15 + directionScore * 0.25 + letterOrderScore * 0.3;
   const rawScore = shapeScore * 0.55 + orderScore * 0.25 + gridScore * 0.2;
   const score = Math.round(rawScore * 100);
 
@@ -542,8 +499,7 @@ async function gradePinyin(
   ) {
     message = `${symbol} 的尾部要进入下格`;
   } else if (centerDifference > 0.1) {
-    message =
-      inkBounds.top > targetBounds.top ? "写得有点低了" : "写得有点高了";
+    message = inkBounds.top > targetBounds.top ? "写得有点低了" : "写得有点高了";
   } else if (meaningfulStrokes.length < Math.max(1, expectedStrokes * 0.55)) {
     message = `${symbol} 还有笔画没有写完整`;
   } else if (letters.length > 1 && letterOrderScore < 0.58) {
@@ -749,8 +705,13 @@ function FourLinePad({ symbol, onComplete }: { symbol: string; onComplete: () =>
   return (
     <section className="pinyin-writing">
       <header>
-        <div><strong>四线三格练习</strong><span>停笔后自动检查字形、笔顺和占格</span></div>
-        <button type="button" onClick={reset}><ArrowClockwise /> 重写</button>
+        <div>
+          <strong>四线三格练习</strong>
+          <span>停笔后自动检查字形、笔顺和占格</span>
+        </div>
+        <button type="button" onClick={reset}>
+          <ArrowClockwise /> 重写
+        </button>
       </header>
       <div className="pinyin-pen-tools">
         {["#51266f", "#20242c", "#d92c3a", "#1769aa", "#287554"].map((value) => (
@@ -763,52 +724,56 @@ function FourLinePad({ symbol, onComplete }: { symbol: string; onComplete: () =>
             onClick={() => setColor(value)}
           />
         ))}
-        <label><span>粗细</span><input type="range" min="3" max="12" value={width} onChange={(event) => setWidth(Number(event.target.value))} /></label>
+        <label>
+          <span>粗细</span>
+          <input
+            type="range"
+            min="3"
+            max="12"
+            value={width}
+            onChange={(event) => setWidth(Number(event.target.value))}
+          />
+        </label>
       </div>
       <div className="pinyin-copy-grid">
         {Array.from({ length: 6 }).map((_, index) => {
           const grade = grades[index];
           return (
-          <div
-            className={`pinyin-copy-cell ${grade?.status ?? ""}`.trim()}
-            key={index}
-          >
-            <svg
-              className="pinyin-copy-guide"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <text x="50%" y="65.866%">
-                {symbol.normalize("NFC")}
-              </text>
-            </svg>
-            <canvas
-              width="220"
-              height="150"
-              ref={(canvas) => { canvasRefs.current[index] = canvas; }}
-              onPointerDown={(event) => start(event, index)}
-              onPointerMove={(event) => move(event, index)}
-              onPointerUp={(event) => end(event, index)}
-              onPointerCancel={(event) => end(event, index)}
-            />
-            <button
-              className="pinyin-cell-reset"
-              type="button"
-              aria-label={`擦除第${index + 1}格重新书写`}
-              title="擦除这一格"
-              onClick={() => resetCell(index)}
-            >
-              <ArrowClockwise weight="bold" />
-            </button>
-            {completed.has(index) && <Check weight="bold" />}
-            {grade && (
-              <span className="pinyin-validation-message" aria-live="polite">
-                {grade.status === "correct"
-                  ? `${grade.message} · ${grade.score}分`
-                  : grade.message}
-              </span>
-            )}
-          </div>
+            <div className={`pinyin-copy-cell ${grade?.status ?? ""}`.trim()} key={index}>
+              <svg className="pinyin-copy-guide" aria-hidden="true" focusable="false">
+                <text x="50%" y="65.866%">
+                  {symbol.normalize("NFC")}
+                </text>
+              </svg>
+              <canvas
+                width="220"
+                height="150"
+                ref={(canvas) => {
+                  canvasRefs.current[index] = canvas;
+                }}
+                onPointerDown={(event) => start(event, index)}
+                onPointerMove={(event) => move(event, index)}
+                onPointerUp={(event) => end(event, index)}
+                onPointerCancel={(event) => end(event, index)}
+              />
+              <button
+                className="pinyin-cell-reset"
+                type="button"
+                aria-label={`擦除第${index + 1}格重新书写`}
+                title="擦除这一格"
+                onClick={() => resetCell(index)}
+              >
+                <ArrowClockwise weight="bold" />
+              </button>
+              {completed.has(index) && <Check weight="bold" />}
+              {grade && (
+                <span className="pinyin-validation-message" aria-live="polite">
+                  {grade.status === "correct"
+                    ? `${grade.message} · ${grade.score}分`
+                    : grade.message}
+                </span>
+              )}
+            </div>
           );
         })}
       </div>
@@ -823,7 +788,12 @@ function Recorder({ symbol, onComplete }: { symbol: string; onComplete: () => vo
   const [audioUrl, setAudioUrl] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl); }, [audioUrl]);
+  useEffect(
+    () => () => {
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
+    },
+    [audioUrl],
+  );
 
   const toggle = async () => {
     if (recording) {
@@ -855,7 +825,13 @@ function Recorder({ symbol, onComplete }: { symbol: string; onComplete: () => vo
     <div className="pinyin-recorder">
       <button type="button" className={recording ? "recording" : ""} onClick={() => void toggle()}>
         {recording ? <Pause weight="fill" /> : <Microphone weight="fill" />}
-        {recording ? "停止录音" : <>跟读 <SchoolbookPinyin value={symbol} /></>}
+        {recording ? (
+          "停止录音"
+        ) : (
+          <>
+            跟读 <SchoolbookPinyin value={symbol} />
+          </>
+        )}
       </button>
       {audioUrl && <audio controls src={audioUrl} aria-label={`${symbol}的跟读录音`} />}
       <small>{error || "录音只保留在当前设备，不会上传。"}</small>
@@ -884,9 +860,7 @@ export function PinyinGarden({ speak }: Props) {
   const [cardMotion, setCardMotion] = useState<"" | "swipe-left" | "swipe-right">("");
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const listenModeRef = useRef<ListenMode>("idle");
-  const listenAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
+  const listenAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cardDragStartRef = useRef<number | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
 
@@ -898,7 +872,9 @@ export function PinyinGarden({ speak }: Props) {
     setMistakes(payload.mistakes);
   }, []);
 
-  useEffect(() => { void loadProgress(); }, [loadProgress]);
+  useEffect(() => {
+    void loadProgress();
+  }, [loadProgress]);
   useEffect(
     () => () => {
       activeAudioRef.current?.pause();
@@ -923,41 +899,50 @@ export function PinyinGarden({ speak }: Props) {
     setListenMode("paused");
   }, [section]);
 
-  const playAudioUrl = useCallback((url: string, fallbackText: string, waitForEnd = false) => {
-    activeAudioRef.current?.pause();
-    const audio = new Audio(url);
-    activeAudioRef.current = audio;
-    return new Promise<void>((resolve) => {
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        resolve();
-      };
-      audio.onended = finish;
-      audio.onerror = () => {
-        speak(fallbackText, 0.78);
-        finish();
-      };
-      void audio.play().then(() => {
-        if (!waitForEnd) finish();
-      }).catch(() => {
-        speak(fallbackText, 0.78);
-        finish();
+  const playAudioUrl = useCallback(
+    (url: string, fallbackText: string, waitForEnd = false) => {
+      activeAudioRef.current?.pause();
+      const audio = new Audio(url);
+      activeAudioRef.current = audio;
+      return new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        audio.onended = finish;
+        audio.onerror = () => {
+          speak(fallbackText, 0.78);
+          finish();
+        };
+        void audio
+          .play()
+          .then(() => {
+            if (!waitForEnd) finish();
+          })
+          .catch(() => {
+            speak(fallbackText, 0.78);
+            finish();
+          });
       });
-    });
-  }, [speak]);
+    },
+    [speak],
+  );
 
-  const playAudio = useCallback((key: string, fallbackText: string, waitForEnd = false) => {
-    return playAudioUrl(pinyinAudioUrl(key), fallbackText, waitForEnd);
-  }, [playAudioUrl]);
+  const playAudio = useCallback(
+    (key: string, fallbackText: string, waitForEnd = false) => {
+      return playAudioUrl(pinyinAudioUrl(key), fallbackText, waitForEnd);
+    },
+    [playAudioUrl],
+  );
 
-  const playItem = useCallback((item: PinyinItem, selectedTone = 1) => {
-    return playAudioUrl(
-      pinyinTeachingAudioUrl(item, selectedTone),
-      item.example,
-    );
-  }, [playAudioUrl]);
+  const playItem = useCallback(
+    (item: PinyinItem, selectedTone = 1) => {
+      return playAudioUrl(pinyinTeachingAudioUrl(item, selectedTone), item.example);
+    },
+    [playAudioUrl],
+  );
 
   const openPinyinCard = (item: PinyinItem) => {
     setTone(1);
@@ -1012,9 +997,10 @@ export function PinyinGarden({ speak }: Props) {
   const finishCardSwipe = () => {
     if (!cardMotion || !selected) return;
     const currentIndex = PINYIN_ITEMS.findIndex((item) => item.id === selected.id);
-    const nextIndex = cardMotion === "swipe-left"
-      ? (currentIndex + 1) % PINYIN_ITEMS.length
-      : (currentIndex - 1 + PINYIN_ITEMS.length) % PINYIN_ITEMS.length;
+    const nextIndex =
+      cardMotion === "swipe-left"
+        ? (currentIndex + 1) % PINYIN_ITEMS.length
+        : (currentIndex - 1 + PINYIN_ITEMS.length) % PINYIN_ITEMS.length;
     const nextItem = PINYIN_ITEMS[nextIndex];
     setTone(1);
     setSelected(nextItem);
@@ -1024,10 +1010,13 @@ export function PinyinGarden({ speak }: Props) {
     void playItem(nextItem);
   };
 
-  const selectedSupportsTones =
-    selected?.type !== "initial" && selected?.symbol !== "ong";
+  const selectedSupportsTones = selected?.type !== "initial" && selected?.symbol !== "ong";
 
-  const save = async (itemKey: string, result: "correct" | "wrong" | "complete", activity: string) => {
+  const save = async (
+    itemKey: string,
+    result: "correct" | "wrong" | "complete",
+    activity: string,
+  ) => {
     await fetch("/api/pinyin/progress", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1036,12 +1025,17 @@ export function PinyinGarden({ speak }: Props) {
     await loadProgress();
   };
 
-  const progressMap = useMemo(() => new Map(progress.map((item) => [item.itemKey, item])), [progress]);
+  const progressMap = useMemo(
+    () => new Map(progress.map((item) => [item.itemKey, item])),
+    [progress],
+  );
   const learned = progress.filter((item) => item.mastery !== "new").length;
   const mastered = progress.filter((item) => item.mastery === "mastered").length;
   const groups = useMemo(() => {
     const result = new Map<string, PinyinItem[]>();
-    PINYIN_ITEMS.forEach((item) => result.set(item.group, [...(result.get(item.group) ?? []), item]));
+    PINYIN_ITEMS.forEach((item) =>
+      result.set(item.group, [...(result.get(item.group) ?? []), item]),
+    );
     return [...result.entries()];
   }, []);
 
@@ -1055,7 +1049,9 @@ export function PinyinGarden({ speak }: Props) {
     [listenItems, listenSeed, listenTarget],
   );
   const pair = SOUND_PAIRS[pairIndex % SOUND_PAIRS.length];
-  const mistakeItems = mistakes.map((mistake) => PINYIN_BY_ID.get(mistake.itemKey)).filter(Boolean) as PinyinItem[];
+  const mistakeItems = mistakes
+    .map((mistake) => PINYIN_BY_ID.get(mistake.itemKey))
+    .filter(Boolean) as PinyinItem[];
   const reviewItem = mistakeItems[reviewIndex % Math.max(1, mistakeItems.length)];
 
   const setListeningMode = (mode: ListenMode) => {
@@ -1078,11 +1074,7 @@ export function PinyinGarden({ speak }: Props) {
     if (listenMode !== "running" || listenResult === listenTarget.id) return;
     const outcome = resolvePinyinListenAnswer(listenTarget.id, choice.id);
     setListenResult(choice.id);
-    void save(
-      listenTarget.id,
-      outcome.correct ? "correct" : "wrong",
-      "听音选择",
-    );
+    void save(listenTarget.id, outcome.correct ? "correct" : "wrong", "听音选择");
     if (!outcome.shouldAdvance) return;
 
     let nextIndex = listenIndex + 1;
@@ -1090,11 +1082,7 @@ export function PinyinGarden({ speak }: Props) {
     if (nextIndex >= listenOrder.length) {
       const values = new Uint32Array(1);
       crypto.getRandomValues(values);
-      nextOrder = buildPinyinListenOrder(
-        listenItems,
-        values[0] || Date.now(),
-        listenTarget.id,
-      );
+      nextOrder = buildPinyinListenOrder(listenItems, values[0] || Date.now(), listenTarget.id);
       nextIndex = 0;
     }
     const nextItem = nextOrder[nextIndex];
@@ -1130,25 +1118,13 @@ export function PinyinGarden({ speak }: Props) {
       iong: { syllable: "yong", fallback: "拥" },
     };
     if (initialItem) {
-      await playAudioUrl(
-        pinyinTeachingAudioUrl(initialItem),
-        initialItem.example,
-        true,
-      );
+      await playAudioUrl(pinyinTeachingAudioUrl(initialItem), initialItem.example, true);
     }
     if (finalItem) {
-      await playAudioUrl(
-        pinyinTeachingAudioUrl(finalItem, blend.tone),
-        finalItem.example,
-        true,
-      );
+      await playAudioUrl(pinyinTeachingAudioUrl(finalItem, blend.tone), finalItem.example, true);
     } else if (extraFinals[blend.final]) {
       const extraFinal = extraFinals[blend.final];
-      await playAudio(
-        `${extraFinal.syllable}${blend.tone}`,
-        extraFinal.fallback,
-        true,
-      );
+      await playAudio(`${extraFinal.syllable}${blend.tone}`, extraFinal.fallback, true);
     }
     await playAudio(`${blend.result}${blend.tone}`, blend.word, true);
     setBlendPlaying(false);
@@ -1163,28 +1139,66 @@ export function PinyinGarden({ speak }: Props) {
           <p>从口形和发音开始，练到能听、能拼、能读、能写。</p>
         </div>
         <div className="pinyin-progress-orbit">
-          <strong>{mastered}<small> / {PINYIN_ITEMS.length}</small></strong>
+          <strong>
+            {mastered}
+            <small> / {PINYIN_ITEMS.length}</small>
+          </strong>
           <span>已掌握</span>
         </div>
       </div>
 
       <div className="pinyin-section-tabs" role="tablist">
-        {([["learn", "认识拼音"], ["practice", "闯关练习"], ["review", `错题复习 ${mistakes.length || ""}`]] as const).map(([value, label]) => (
-          <button key={value} type="button" className={section === value ? "active" : ""} onClick={() => setSection(value)}>{label}</button>
+        {(
+          [
+            ["learn", "认识拼音"],
+            ["practice", "闯关练习"],
+            ["review", `错题复习 ${mistakes.length || ""}`],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={section === value ? "active" : ""}
+            onClick={() => setSection(value)}
+          >
+            {label}
+          </button>
         ))}
       </div>
 
       {section === "learn" && (
         <>
           <div className="pinyin-summary">
-            <article><span>已经开始</span><strong>{learned}</strong><small>个拼音</small></article>
-            <article><span>需要复习</span><strong>{mistakes.length}</strong><small>个项目</small></article>
-            <article><span>今日目标</span><strong>6</strong><small>分钟</small></article>
+            <article>
+              <span>已经开始</span>
+              <strong>{learned}</strong>
+              <small>个拼音</small>
+            </article>
+            <article>
+              <span>需要复习</span>
+              <strong>{mistakes.length}</strong>
+              <small>个项目</small>
+            </article>
+            <article>
+              <span>今日目标</span>
+              <strong>6</strong>
+              <small>分钟</small>
+            </article>
           </div>
           <div className="pinyin-groups">
             {groups.map(([group, items]) => (
               <section className="pinyin-group" key={group}>
-                <header><div><h2>{group}</h2><p>{group === "整体认读音节" ? "不拆开，直接读。" : "点击卡片听发音、看口形、练书写。"}</p></div><span>{items.length} 个</span></header>
+                <header>
+                  <div>
+                    <h2>{group}</h2>
+                    <p>
+                      {group === "整体认读音节"
+                        ? "不拆开，直接读。"
+                        : "点击卡片听发音、看口形、练书写。"}
+                    </p>
+                  </div>
+                  <span>{items.length} 个</span>
+                </header>
                 <div className="pinyin-card-grid">
                   {items.map((item) => {
                     const itemProgress = progressMap.get(item.id);
@@ -1217,12 +1231,21 @@ export function PinyinGarden({ speak }: Props) {
                         >
                           <SpeakerHigh weight="fill" />
                         </button>
-                        <strong><SchoolbookPinyin value={item.symbol} /></strong>
+                        <strong>
+                          <SchoolbookPinyin value={item.symbol} />
+                        </strong>
                         <span>{item.example}</span>
-                        <small>{itemProgress?.mastery === "mastered" ? "已掌握" : itemProgress ? "学习中" : "未学习"}</small>
+                        <small>
+                          {itemProgress?.mastery === "mastered"
+                            ? "已掌握"
+                            : itemProgress
+                              ? "学习中"
+                              : "未学习"}
+                        </small>
                         <button
                           className="card-open-affordance pinyin-card-open-button"
                           type="button"
+                          style={{ position: "absolute" }}
                           onClick={(event) => {
                             event.stopPropagation();
                             openPinyinCard(item);
@@ -1245,18 +1268,45 @@ export function PinyinGarden({ speak }: Props) {
       {section === "practice" && (
         <div className="pinyin-challenges">
           <article className="blend-lab">
-            <header><span>01</span><div><h2>拼一拼</h2><p>听声母、韵母，再合成完整音节。</p></div></header>
+            <header>
+              <span>01</span>
+              <div>
+                <h2>拼一拼</h2>
+                <p>听声母、韵母，再合成完整音节。</p>
+              </div>
+            </header>
             <div className={`blend-equation ${blendPlaying ? "playing" : ""}`}>
-              <strong><SchoolbookPinyin value={blend.initial} /></strong><i>+</i><strong><SchoolbookPinyin value={blend.final} /></strong><i>=</i><b><SchoolbookPinyin value={blendReading} /></b><em>{blend.word}</em>
+              <strong>
+                <SchoolbookPinyin value={blend.initial} />
+              </strong>
+              <i>+</i>
+              <strong>
+                <SchoolbookPinyin value={blend.final} />
+              </strong>
+              <i>=</i>
+              <b>
+                <SchoolbookPinyin value={blendReading} />
+              </b>
+              <em>{blend.word}</em>
             </div>
             <div className="challenge-actions">
-              <button type="button" onClick={() => void playBlend()}><Play weight="fill" /> 分步播放</button>
-              <button type="button" onClick={() => setBlendIndex((value) => value + 1)}>换一题</button>
+              <button type="button" onClick={() => void playBlend()}>
+                <Play weight="fill" /> 分步播放
+              </button>
+              <button type="button" onClick={() => setBlendIndex((value) => value + 1)}>
+                换一题
+              </button>
             </div>
           </article>
 
           <article className="listen-lab">
-            <header><span>02</span><div><h2>听音选拼音</h2><p>先听，不看答案。</p></div></header>
+            <header>
+              <span>02</span>
+              <div>
+                <h2>听音选拼音</h2>
+                <p>先听，不看答案。</p>
+              </div>
+            </header>
             <div className="listen-controls">
               <button
                 type="button"
@@ -1279,10 +1329,7 @@ export function PinyinGarden({ speak }: Props) {
             <button
               className="listen-orb"
               type="button"
-              disabled={
-                listenMode !== "running" ||
-                listenResult === listenTarget.id
-              }
+              disabled={listenMode !== "running" || listenResult === listenTarget.id}
               onClick={() => void playItem(listenTarget)}
             >
               <Ear weight="duotone" />
@@ -1309,10 +1356,7 @@ export function PinyinGarden({ speak }: Props) {
                 <button
                   key={choice.id}
                   type="button"
-                  disabled={
-                    listenMode !== "running" ||
-                    listenResult === listenTarget.id
-                  }
+                  disabled={listenMode !== "running" || listenResult === listenTarget.id}
                   className={
                     listenResult === choice.id
                       ? choice.id === listenTarget.id
@@ -1329,29 +1373,69 @@ export function PinyinGarden({ speak }: Props) {
           </article>
 
           <article className="picture-lab">
-            <header><span>03</span><div><h2>看图选音节</h2><p>看图，再找正确声调。</p></div></header>
-            <div className="picture-prompt"><b>{picture.picture}</b><span>{picture.label}</span></div>
+            <header>
+              <span>03</span>
+              <div>
+                <h2>看图选音节</h2>
+                <p>看图，再找正确声调。</p>
+              </div>
+            </header>
+            <div className="picture-prompt">
+              <b>{picture.picture}</b>
+              <span>{picture.label}</span>
+            </div>
             <div className="choice-row">
               {picture.choices.map((choice) => (
-                <button key={choice} type="button" className={pictureResult === choice ? (choice === picture.answer ? "correct" : "wrong") : ""} onClick={() => {
-                  const correct = choice === picture.answer;
-                  setPictureResult(choice);
-                  void save(picture.itemKey, correct ? "correct" : "wrong", "看图选音节");
-                  setTimeout(() => { setPictureIndex((value) => value + 1); setPictureResult(""); }, 900);
-                }}><SchoolbookPinyin value={choice} /></button>
+                <button
+                  key={choice}
+                  type="button"
+                  className={
+                    pictureResult === choice
+                      ? choice === picture.answer
+                        ? "correct"
+                        : "wrong"
+                      : ""
+                  }
+                  onClick={() => {
+                    const correct = choice === picture.answer;
+                    setPictureResult(choice);
+                    void save(picture.itemKey, correct ? "correct" : "wrong", "看图选音节");
+                    setTimeout(() => {
+                      setPictureIndex((value) => value + 1);
+                      setPictureResult("");
+                    }, 900);
+                  }}
+                >
+                  <SchoolbookPinyin value={choice} />
+                </button>
               ))}
             </div>
           </article>
 
           <article className="sound-lab">
-            <header><span>04</span><div><h2>相似音辨析</h2><p>轮流听，找出口形和鼻音差别。</p></div></header>
+            <header>
+              <span>04</span>
+              <div>
+                <h2>相似音辨析</h2>
+                <p>轮流听，找出口形和鼻音差别。</p>
+              </div>
+            </header>
             <div className="sound-pair">
               {pair.map((symbol) => {
                 const item = PINYIN_ITEMS.find((candidate) => candidate.symbol === symbol);
-                return <button type="button" key={symbol} onClick={() => item && void playItem(item)}><SpeakerHigh /><SchoolbookPinyin value={symbol} /></button>;
+                return (
+                  <button type="button" key={symbol} onClick={() => item && void playItem(item)}>
+                    <SpeakerHigh />
+                    <SchoolbookPinyin value={symbol} />
+                  </button>
+                );
               })}
             </div>
-            <div className="challenge-actions"><button type="button" onClick={() => setPairIndex((value) => value + 1)}>下一组</button></div>
+            <div className="challenge-actions">
+              <button type="button" onClick={() => setPairIndex((value) => value + 1)}>
+                下一组
+              </button>
+            </div>
           </article>
         </div>
       )}
@@ -1362,14 +1446,47 @@ export function PinyinGarden({ speak }: Props) {
             <>
               <p className="eyebrow">根据错题自动整理</p>
               <h2>再听一次，再读一次</h2>
-              <button className="review-symbol" type="button" onClick={() => void playItem(reviewItem)}><SpeakerHigh weight="fill" /><strong><SchoolbookPinyin value={reviewItem.symbol} /></strong><span>{reviewItem.example}</span></button>
+              <button
+                className="review-symbol"
+                type="button"
+                onClick={() => void playItem(reviewItem)}
+              >
+                <SpeakerHigh weight="fill" />
+                <strong>
+                  <SchoolbookPinyin value={reviewItem.symbol} />
+                </strong>
+                <span>{reviewItem.example}</span>
+              </button>
               <div className="review-decisions">
-                <button type="button" onClick={() => { void save(reviewItem.id, "wrong", "错题复习"); setReviewIndex((value) => value + 1); }}>还要练</button>
-                <button type="button" onClick={() => { void save(reviewItem.id, "correct", "错题复习"); setReviewIndex((value) => value + 1); }}><Check /> 已经会了</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void save(reviewItem.id, "wrong", "错题复习");
+                    setReviewIndex((value) => value + 1);
+                  }}
+                >
+                  还要练
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void save(reviewItem.id, "correct", "错题复习");
+                    setReviewIndex((value) => value + 1);
+                  }}
+                >
+                  <Check /> 已经会了
+                </button>
               </div>
             </>
           ) : (
-            <div className="empty-state success"><Check weight="bold" /><h3>暂时没有错题</h3><p>完成听音和看图练习后，答错的内容会自动来到这里。</p><button type="button" onClick={() => setSection("practice")}>去闯关</button></div>
+            <div className="empty-state success">
+              <Check weight="bold" />
+              <h3>暂时没有错题</h3>
+              <p>完成听音和看图练习后，答错的内容会自动来到这里。</p>
+              <button type="button" onClick={() => setSection("practice")}>
+                去闯关
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -1394,18 +1511,29 @@ export function PinyinGarden({ speak }: Props) {
                 ? undefined
                 : {
                     transform: `translateX(${cardDrag}px) rotate(${cardDrag / 55}deg)`,
-                    transition:
-                      cardDragStartRef.current === null
-                        ? "transform 180ms ease"
-                        : "none",
+                    transition: cardDragStartRef.current === null ? "transform 180ms ease" : "none",
                   }
             }
           >
-            <button className="pinyin-dialog-close" type="button" onClick={() => setSelected(null)} aria-label="关闭拼音卡"><X /></button>
+            <button
+              className="pinyin-dialog-close"
+              type="button"
+              onClick={() => setSelected(null)}
+              aria-label="关闭拼音卡"
+            >
+              <X />
+            </button>
             <div className="pinyin-detail-identity">
               <span>{selected.group}</span>
-              <strong><SchoolbookPinyin value={selectedSupportsTones ? withTone(selected.symbol, tone) : selected.symbol} /></strong>
-              <button type="button" onClick={() => void playItem(selected, tone)}><SpeakerHigh weight="fill" /> {selected.symbol === "ong" ? "听基础发音" : "听标准发音"}</button>
+              <strong>
+                <SchoolbookPinyin
+                  value={selectedSupportsTones ? withTone(selected.symbol, tone) : selected.symbol}
+                />
+              </strong>
+              <button type="button" onClick={() => void playItem(selected, tone)}>
+                <SpeakerHigh weight="fill" />{" "}
+                {selected.symbol === "ong" ? "听基础发音" : "听标准发音"}
+              </button>
             </div>
             {selected.symbol === "ong" ? (
               <div className="tone-switcher ong-tone-examples" aria-label="ong四声示例">
@@ -1419,23 +1547,59 @@ export function PinyinGarden({ speak }: Props) {
                       void playAudio(example.audioKey, example.word);
                     }}
                   >
-                    <strong><SchoolbookPinyin value={example.final} /></strong>
-                    <span><SchoolbookPinyin value={example.reading} /> · {example.word}</span>
+                    <strong>
+                      <SchoolbookPinyin value={example.final} />
+                    </strong>
+                    <span>
+                      <SchoolbookPinyin value={example.reading} /> · {example.word}
+                    </span>
                   </button>
                 ))}
               </div>
-            ) : selectedSupportsTones && (
-              <div className="tone-switcher" aria-label="选择声调">
-                {[1, 2, 3, 4].map((value) => <button className={tone === value ? "active" : ""} key={value} type="button" onClick={() => { setTone(value); void playItem(selected, value); }}><SchoolbookPinyin value={withTone(selected.symbol, value)} /></button>)}
-              </div>
+            ) : (
+              selectedSupportsTones && (
+                <div className="tone-switcher" aria-label="选择声调">
+                  {[1, 2, 3, 4].map((value) => (
+                    <button
+                      className={tone === value ? "active" : ""}
+                      key={value}
+                      type="button"
+                      onClick={() => {
+                        setTone(value);
+                        void playItem(selected, value);
+                      }}
+                    >
+                      <SchoolbookPinyin value={withTone(selected.symbol, value)} />
+                    </button>
+                  ))}
+                </div>
+              )
             )}
             <div className="pinyin-tip-grid">
-              <article><small>发音方法</small><strong>{selected.tip}</strong></article>
-              <article><small>口形提示</small><strong>{selected.mouth}</strong></article>
-              <article><small>联想词</small><strong>{selected.example}</strong><span><SchoolbookPinyin value={selected.examplePinyin} /></span></article>
+              <article>
+                <small>发音方法</small>
+                <strong>{selected.tip}</strong>
+              </article>
+              <article>
+                <small>口形提示</small>
+                <strong>{selected.mouth}</strong>
+              </article>
+              <article>
+                <small>联想词</small>
+                <strong>{selected.example}</strong>
+                <span>
+                  <SchoolbookPinyin value={selected.examplePinyin} />
+                </span>
+              </article>
             </div>
-            <Recorder symbol={selected.symbol} onComplete={() => void save(selected.id, "complete", "跟读录音")} />
-            <FourLinePad symbol={selected.symbol} onComplete={() => void save(selected.id, "complete", "四线三格书写")} />
+            <Recorder
+              symbol={selected.symbol}
+              onComplete={() => void save(selected.id, "complete", "跟读录音")}
+            />
+            <FourLinePad
+              symbol={selected.symbol}
+              onComplete={() => void save(selected.id, "complete", "四线三格书写")}
+            />
           </section>
         </div>
       )}
