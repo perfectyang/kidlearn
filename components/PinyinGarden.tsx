@@ -2,6 +2,7 @@
 
 import {
   ArrowClockwise,
+  ArrowsOut,
   Check,
   Ear,
   Microphone,
@@ -802,7 +803,9 @@ function FourLinePad({ symbol, onComplete }: { symbol: string; onComplete: () =>
             {completed.has(index) && <Check weight="bold" />}
             {grade && (
               <span className="pinyin-validation-message" aria-live="polite">
-                {grade.message} · {grade.score}分
+                {grade.status === "correct"
+                  ? `${grade.message} · ${grade.score}分`
+                  : grade.message}
               </span>
             )}
           </div>
@@ -997,6 +1000,15 @@ export function PinyinGarden({ speak }: Props) {
     setCardMotion(cardDrag < 0 ? "swipe-left" : "swipe-right");
   };
 
+  const handleCardPointerCancel = (event: PointerEvent<HTMLElement>) => {
+    if (cardDragStartRef.current === null) return;
+    cardDragStartRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    setCardDrag(0);
+  };
+
   const finishCardSwipe = () => {
     if (!cardMotion || !selected) return;
     const currentIndex = PINYIN_ITEMS.findIndex((item) => item.id === selected.id);
@@ -1177,12 +1189,50 @@ export function PinyinGarden({ speak }: Props) {
                   {items.map((item) => {
                     const itemProgress = progressMap.get(item.id);
                     return (
-                      <button type="button" className={`pinyin-card ${itemProgress?.mastery ?? ""}`} key={item.id} onClick={() => openPinyinCard(item)}>
-                        <SpeakerHigh weight="fill" />
+                      <article
+                        className={`pinyin-card ${itemProgress?.mastery ?? ""}`}
+                        key={item.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => void playItem(item)}
+                        onKeyDown={(event) => {
+                          if (
+                            event.target === event.currentTarget &&
+                            (event.key === "Enter" || event.key === " ")
+                          ) {
+                            event.preventDefault();
+                            void playItem(item);
+                          }
+                        }}
+                        aria-label={`播放${item.symbol}的标准发音`}
+                      >
+                        <button
+                          className="pinyin-card-sound"
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void playItem(item);
+                          }}
+                          aria-label={`播放${item.symbol}的标准发音`}
+                        >
+                          <SpeakerHigh weight="fill" />
+                        </button>
                         <strong><SchoolbookPinyin value={item.symbol} /></strong>
                         <span>{item.example}</span>
                         <small>{itemProgress?.mastery === "mastered" ? "已掌握" : itemProgress ? "学习中" : "未学习"}</small>
-                      </button>
+                        <button
+                          className="card-open-affordance pinyin-card-open-button"
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openPinyinCard(item);
+                          }}
+                          aria-label={`打开${item.symbol}的拼音卡`}
+                        >
+                          <ArrowsOut weight="bold" />
+                          打开拼音卡
+                        </button>
+                      </article>
                     );
                   })}
                 </div>
@@ -1325,7 +1375,7 @@ export function PinyinGarden({ speak }: Props) {
       )}
 
       {selected && (
-        <div className="pinyin-overlay" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setSelected(null); }}>
+        <div className="pinyin-overlay" role="presentation">
           <section
             ref={dialogRef}
             className={`pinyin-dialog ${cardMotion}`}
@@ -1335,7 +1385,7 @@ export function PinyinGarden({ speak }: Props) {
             onPointerDown={handleCardPointerDown}
             onPointerMove={handleCardPointerMove}
             onPointerUp={handleCardPointerEnd}
-            onPointerCancel={handleCardPointerEnd}
+            onPointerCancel={handleCardPointerCancel}
             onAnimationEnd={(event) => {
               if (event.target === event.currentTarget) finishCardSwipe();
             }}

@@ -2,6 +2,7 @@
 
 import {
   ArrowClockwise,
+  ArrowsOut,
   BookOpenText,
   Camera,
   CaretDown,
@@ -9,7 +10,6 @@ import {
   ImageSquare,
   Leaf,
   MagnifyingGlass,
-  Play,
   Plus,
   SpeakerHigh,
   Sparkle,
@@ -23,7 +23,9 @@ import {
   useMemo,
   useRef,
   useState,
+  startTransition,
 } from "react";
+import { flushSync } from "react-dom";
 import type { CharacterRecord } from "@/lib/characters";
 import { extractUniqueCharacters, matchesCharacterSearch } from "@/lib/characters";
 import { StrokeOrder } from "@/components/StrokeOrder";
@@ -45,8 +47,26 @@ type Stats = { total: number; mastered: number; due: number };
 type LoadState = "idle" | "loading" | "ready" | "error";
 type SourceCategory = { name: string; count: number };
 type CategoryMode = "existing" | "new";
+type PronunciationChoice = {
+  character: string;
+  recommended: string;
+  options: string[];
+};
 
 const EMPTY_STATS: Stats = { total: 0, mastered: 0, due: 0 };
+
+function scheduleIdleTask(
+  callback: () => void,
+  fallbackDelay: number,
+  timeout: number,
+) {
+  if (typeof window.requestIdleCallback === "function") {
+    const idleId = window.requestIdleCallback(callback, { timeout });
+    return () => window.cancelIdleCallback(idleId);
+  }
+  const timeoutId = window.setTimeout(callback, fallbackDelay);
+  return () => window.clearTimeout(timeoutId);
+}
 
 type SourceCategoryPickerProps = {
   id: string;
@@ -214,6 +234,7 @@ export default function Home() {
   const [stats, setStats] = useState<Stats>(EMPTY_STATS);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [message, setMessage] = useState("");
+  const [showCardCoachmark, setShowCardCoachmark] = useState(false);
   const [query, setQuery] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [ocrText, setOcrText] = useState("");
@@ -222,6 +243,14 @@ export default function Home() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [manualOpen, setManualOpen] = useState(false);
   const [manualText, setManualText] = useState("");
+  const [manualPronunciationChoices, setManualPronunciationChoices] = useState<
+    PronunciationChoice[]
+  >([]);
+  const [manualPronunciations, setManualPronunciations] = useState<
+    Record<string, string>
+  >({});
+  const [manualPronunciationsLoading, setManualPronunciationsLoading] =
+    useState(false);
   const [manualCategoryMode, setManualCategoryMode] =
     useState<CategoryMode>("existing");
   const [manualExistingCategory, setManualExistingCategory] = useState("");
@@ -235,11 +264,23 @@ export default function Home() {
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
     new Set(),
   );
-  const [cardDrag, setCardDrag] = useState(0);
-  const [cardMotion, setCardMotion] = useState<"" | "swipe-left" | "swipe-right">("");
+  const [isMobileLayout, setIsMobileLayout] = useState(false);
+  const [strokeReadyCharacter, setStrokeReadyCharacter] = useState<
+    string | null
+  >(null);
+  const [practiceReadyCharacter, setPracticeReadyCharacter] = useState<
+    string | null
+  >(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const characterCardRef = useRef<HTMLDivElement>(null);
   const cardDragStartRef = useRef<number | null>(null);
+  const cardDragRef = useRef(0);
+  const cardDragFrameRef = useRef<number | null>(null);
+  const cardMotionRef = useRef(false);
+  const cardAnimationRef = useRef<Animation | null>(null);
   const characterAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeDetailCharacter =
+    detailIndex === null ? null : characters[detailIndex]?.character ?? null;
 
   const playCharacterPronunciation = useCallback((item: CharacterRecord) => {
     const audioKey = pinyinReadingAudioKey(item.pinyin);
@@ -288,6 +329,25 @@ export default function Home() {
   }, [loadCharacters]);
 
   useEffect(() => {
+    const storageKey = "kidlearn-card-open-hint-seen";
+    try {
+      if (window.localStorage.getItem(storageKey)) return;
+      window.localStorage.setItem(storageKey, "1");
+    } catch {
+      // The hint can still be shown when storage is unavailable.
+    }
+    setShowCardCoachmark(true);
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 700px)");
+    const update = () => setIsMobileLayout(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
     if (!("speechSynthesis" in window)) return;
     refreshMandarinVoice();
     window.speechSynthesis.addEventListener("voiceschanged", refreshMandarinVoice);
@@ -299,14 +359,9 @@ export default function Home() {
   useEffect(() => {
     if (detailIndex === null) return;
     const previousOverflow = document.body.style.overflow;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDetailIndex(null);
-    };
     document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", closeOnEscape);
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", closeOnEscape);
     };
   }, [detailIndex]);
 
@@ -317,7 +372,64 @@ export default function Home() {
   }, [characters, detailIndex, playCharacterPronunciation]);
 
   useEffect(() => {
-    return () => characterAudioRef.current?.pause();
+    if (detailIndex === null || characters.length < 2) return;
+    const adjacentIndexes = [
+      (detailIndex - 1 + characters.length) % characters.length,
+      (detailIndex + 1) % characters.length,
+    ];
+    adjacentIndexes.forEach((index) => {
+      const character = characters[index]?.character;
+      if (character) {
+        void fetch(`/hanzi-data/${encodeURIComponent(character)}.json`).catch(
+          () => undefined,
+        );
+      }
+    });
+  }, [characters, detailIndex]);
+
+  useEffect(() => {
+    if (!activeDetailCharacter) return;
+    let cancelled = false;
+    const cancelStrokeTask = scheduleIdleTask(
+      () => {
+        if (cancelled) return;
+        startTransition(() => {
+          setStrokeReadyCharacter(activeDetailCharacter);
+        });
+      },
+      24,
+      80,
+    );
+    let cancelPracticeTask: () => void = () => undefined;
+    const practiceTimer = window.setTimeout(() => {
+      cancelPracticeTask = scheduleIdleTask(
+        () => {
+          if (cancelled) return;
+          startTransition(() => {
+            setPracticeReadyCharacter(activeDetailCharacter);
+          });
+        },
+        32,
+        220,
+      );
+    }, 140);
+
+    return () => {
+      cancelled = true;
+      cancelStrokeTask();
+      window.clearTimeout(practiceTimer);
+      cancelPracticeTask();
+    };
+  }, [activeDetailCharacter]);
+
+  useEffect(() => {
+    return () => {
+      characterAudioRef.current?.pause();
+      if (cardDragFrameRef.current !== null) {
+        cancelAnimationFrame(cardDragFrameRef.current);
+      }
+      cardAnimationRef.current?.cancel();
+    };
   }, []);
 
   useEffect(() => {
@@ -377,6 +489,55 @@ export default function Home() {
     () => extractUniqueCharacters(manualText).slice(0, 80),
     [manualText],
   );
+
+  useEffect(() => {
+    const text = manualText.trim();
+    if (!text) {
+      setManualPronunciationChoices([]);
+      setManualPronunciations({});
+      setManualPronunciationsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(async () => {
+      setManualPronunciationsLoading(true);
+      try {
+        const response = await fetch(
+          `/api/pronunciations?text=${encodeURIComponent(text)}`,
+          { signal: controller.signal },
+        );
+        const payload = await response.json() as {
+          choices?: PronunciationChoice[];
+        };
+        if (!response.ok) throw new Error("读音加载失败");
+        const choices = payload.choices ?? [];
+        setManualPronunciationChoices(choices);
+        setManualPronunciations((current) =>
+          Object.fromEntries(
+            choices.map((choice) => [
+              choice.character,
+              choice.options.includes(current[choice.character])
+                ? current[choice.character]
+                : choice.recommended,
+            ]),
+          ),
+        );
+      } catch (error) {
+        if ((error as Error).name !== "AbortError") {
+          setManualPronunciationChoices([]);
+          setManualPronunciations({});
+        }
+      } finally {
+        if (!controller.signal.aborted) setManualPronunciationsLoading(false);
+      }
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [manualText]);
   const manualCategory = normalizeSourceCategory(
     manualCategoryMode === "existing"
       ? manualExistingCategory
@@ -569,6 +730,7 @@ export default function Home() {
         body: JSON.stringify({
           characters: manualCharacters,
           sourceText: manualCategory,
+          pronunciations: manualPronunciations,
         }),
       });
       const payload = await response.json();
@@ -576,6 +738,8 @@ export default function Home() {
 
       await loadCharacters();
       setManualText("");
+      setManualPronunciationChoices([]);
+      setManualPronunciations({});
       setManualCategoryMode("existing");
       setManualExistingCategory("");
       setManualNewCategory("");
@@ -608,15 +772,121 @@ export default function Home() {
   function openCharacterCard(item: CharacterRecord) {
     const index = characters.findIndex((character) => character.id === item.id);
     if (index < 0) return;
-    setCardDrag(0);
-    setCardMotion("");
+    cardAnimationRef.current?.cancel();
+    cardAnimationRef.current = null;
+    cardMotionRef.current = false;
+    cardDragRef.current = 0;
     setDetailIndex(index);
+  }
+
+  function paintCardDrag() {
+    cardDragFrameRef.current = null;
+    const card = characterCardRef.current;
+    if (!card || cardMotionRef.current) return;
+    const distance = cardDragRef.current;
+    card.style.transform = `translate3d(${distance}px, 0, 0) rotate(${distance / 45}deg)`;
+  }
+
+  function scheduleCardDragPaint() {
+    if (cardDragFrameRef.current !== null) return;
+    cardDragFrameRef.current = requestAnimationFrame(paintCardDrag);
+  }
+
+  function startCharacterCardSwipe(distance: number) {
+    const card = characterCardRef.current;
+    if (!card || cardMotionRef.current || characters.length < 2) return;
+    cardMotionRef.current = true;
+    if (cardDragFrameRef.current !== null) {
+      cancelAnimationFrame(cardDragFrameRef.current);
+      cardDragFrameRef.current = null;
+    }
+    const direction = distance < 0 ? -1 : 1;
+    const startTransform = `translate3d(${distance}px, 0, 0) rotate(${distance / 45}deg)`;
+    card.style.transition = "none";
+    const outgoingAnimation = card.animate(
+      [
+        { opacity: 1, transform: startTransform },
+        {
+          opacity: 0,
+          transform: `translate3d(${direction * Math.max(window.innerWidth * 0.72, 360)}px, 0, 0) rotate(${direction * 8}deg)`,
+        },
+      ],
+      {
+        duration: 110,
+        easing: "cubic-bezier(0.4, 0, 1, 1)",
+        fill: "forwards",
+      },
+    );
+    cardAnimationRef.current = outgoingAnimation;
+
+    outgoingAnimation.onfinish = () => {
+      if (cardAnimationRef.current !== outgoingAnimation) return;
+      outgoingAnimation.oncancel = null;
+      outgoingAnimation.cancel();
+      cardDragRef.current = 0;
+      card.style.transform = "translate3d(0, 0, 0) rotate(0deg)";
+      card.style.opacity = "1";
+
+      flushSync(() => {
+        setDetailIndex((current) => {
+          if (current === null) return current;
+          return direction < 0
+            ? (current + 1) % characters.length
+            : (current - 1 + characters.length) % characters.length;
+        });
+      });
+
+      const incomingAnimation = card.animate(
+        [
+          {
+            opacity: 0.9,
+            transform: `translate3d(${-direction * 12}px, 0, 0) rotate(${-direction * 0.5}deg)`,
+          },
+          {
+            opacity: 1,
+            transform: "translate3d(0, 0, 0) rotate(0deg)",
+          },
+        ],
+        {
+          duration: 20,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          fill: "forwards",
+        },
+      );
+      cardAnimationRef.current = incomingAnimation;
+      const finishMotion = () => {
+        if (cardAnimationRef.current !== incomingAnimation) return;
+        incomingAnimation.oncancel = null;
+        incomingAnimation.cancel();
+        cardAnimationRef.current = null;
+        cardMotionRef.current = false;
+        resetCardPosition(false);
+      };
+      incomingAnimation.onfinish = finishMotion;
+      incomingAnimation.oncancel = finishMotion;
+    };
+    outgoingAnimation.oncancel = () => {
+      if (cardAnimationRef.current !== outgoingAnimation) return;
+      cardAnimationRef.current = null;
+      cardMotionRef.current = false;
+    };
+  }
+
+  function resetCardPosition(animate: boolean) {
+    const card = characterCardRef.current;
+    cardDragRef.current = 0;
+    if (!card) return;
+    card.style.transition = animate
+      ? "transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease"
+      : "none";
+    card.style.transform = "translate3d(0, 0, 0) rotate(0deg)";
+    card.style.opacity = "1";
   }
 
   function handleCardPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
     if (
-      cardMotion ||
+      cardMotionRef.current ||
       target.closest("button") ||
       target.closest(".stroke-step-grid") ||
       target.closest(".writing-practice")
@@ -625,38 +895,53 @@ export default function Home() {
     }
     cardDragStartRef.current = event.clientX;
     event.currentTarget.setPointerCapture(event.pointerId);
-    setCardDrag(0);
+    if (cardDragFrameRef.current !== null) {
+      cancelAnimationFrame(cardDragFrameRef.current);
+      cardDragFrameRef.current = null;
+    }
+    resetCardPosition(false);
   }
 
   function handleCardPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    if (cardDragStartRef.current === null || cardMotion) return;
+    if (cardDragStartRef.current === null || cardMotionRef.current) return;
     const distance = event.clientX - cardDragStartRef.current;
-    setCardDrag(Math.max(-190, Math.min(190, distance)));
+    cardDragRef.current = Math.max(-190, Math.min(190, distance));
+    scheduleCardDragPaint();
   }
 
   function handleCardPointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
-    if (cardDragStartRef.current === null || cardMotion) return;
+    if (cardDragStartRef.current === null || cardMotionRef.current) return;
     cardDragStartRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (Math.abs(cardDrag) < 64 || characters.length < 2) {
-      setCardDrag(0);
+    const distance = cardDragRef.current;
+    if (Math.abs(distance) < 64 || characters.length < 2) {
+      resetCardPosition(true);
       return;
     }
-    setCardMotion(cardDrag < 0 ? "swipe-left" : "swipe-right");
+    startCharacterCardSwipe(distance);
   }
 
-  function finishCardSwipe() {
-    if (!cardMotion) return;
+  function handleCardPointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
+    if (cardDragStartRef.current === null) return;
+    cardDragStartRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    resetCardPosition(true);
+  }
+
+  function closeCharacterCard() {
+    cardDragStartRef.current = null;
+    cardAnimationRef.current?.cancel();
+    cardAnimationRef.current = null;
+    cardMotionRef.current = false;
+    resetCardPosition(false);
     setDetailIndex((current) => {
-      if (current === null || !characters.length) return null;
-      return cardMotion === "swipe-left"
-        ? (current + 1) % characters.length
-        : (current - 1 + characters.length) % characters.length;
+      if (current === null) return current;
+      return null;
     });
-    setCardDrag(0);
-    setCardMotion("");
   }
 
   return (
@@ -775,6 +1060,10 @@ export default function Home() {
                   </button>
                   <div className="big-character">{item.character}</div>
                   <p><SchoolbookPinyin value={item.pinyin} /></p>
+                  <span className="card-open-affordance review-card-open">
+                    <ArrowsOut weight="bold" />
+                    打开字卡
+                  </span>
                   <div className="review-actions">
                     <button
                       type="button"
@@ -999,6 +1288,48 @@ export default function Home() {
                   <span>输入内容后，这里会显示提取出的汉字。</span>
                 )}
               </div>
+              {manualPronunciationsLoading ? (
+                <p className="pronunciation-loading">正在分析每个字的读音…</p>
+              ) : (
+                manualPronunciationChoices.some(
+                  (choice) => choice.options.length > 1,
+                ) && (
+                  <fieldset className="pronunciation-picker">
+                    <legend>确认多音字读音</legend>
+                    <p>已按词语语境推荐；如果不符合要学习的读法，可以手动切换。</p>
+                    <div className="pronunciation-choice-list">
+                      {manualPronunciationChoices
+                        .filter((choice) => choice.options.length > 1)
+                        .map((choice) => (
+                          <label key={choice.character}>
+                            <strong>{choice.character}</strong>
+                            <select
+                              value={
+                                manualPronunciations[choice.character]
+                                ?? choice.recommended
+                              }
+                              onChange={(event) =>
+                                setManualPronunciations((current) => ({
+                                  ...current,
+                                  [choice.character]: event.target.value,
+                                }))
+                              }
+                            >
+                              {choice.options.map((reading) => (
+                                <option key={reading} value={reading}>
+                                  {reading}
+                                  {reading === choice.recommended
+                                    ? "（语境推荐）"
+                                    : ""}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ))}
+                    </div>
+                  </fieldset>
+                )
+              )}
               <SourceCategoryPicker
                 id="manual"
                 categories={sourceCategories}
@@ -1016,6 +1347,8 @@ export default function Home() {
                   onClick={() => {
                     setManualOpen(false);
                     setManualText("");
+                    setManualPronunciationChoices([]);
+                    setManualPronunciations({});
                     setManualCategoryMode("existing");
                     setManualExistingCategory("");
                     setManualNewCategory("");
@@ -1028,7 +1361,10 @@ export default function Home() {
                   type="submit"
                   disabled={
                     manualSaving ||
+                    manualPronunciationsLoading ||
                     !manualCharacters.length ||
+                    manualPronunciationChoices.length
+                      !== manualCharacters.length ||
                     (manualCategoryMode === "new" && !manualCategory)
                   }
                 >
@@ -1083,22 +1419,52 @@ export default function Home() {
                   </summary>
                   <div className="library-grid">
                     {items.map((item) => (
-                      <button
+                      <article
                         className="library-card"
                         key={item.id}
-                        type="button"
-                        onClick={() => openCharacterCard(item)}
-                        aria-label={`查看${item.character}，拼音${item.pinyin}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => playCharacterPronunciation(item)}
+                        onKeyDown={(event) => {
+                          if (
+                            event.target === event.currentTarget &&
+                            (event.key === "Enter" || event.key === " ")
+                          ) {
+                            event.preventDefault();
+                            playCharacterPronunciation(item);
+                          }
+                        }}
+                        aria-label={`朗读${item.character}，拼音${item.pinyin}`}
                       >
-                        <span className="library-sound" aria-hidden="true">
-                          <Play weight="fill" />
-                        </span>
+                        <button
+                          className="library-sound"
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            playCharacterPronunciation(item);
+                          }}
+                          aria-label={`朗读${item.character}`}
+                        >
+                          <SpeakerHigh weight="fill" />
+                        </button>
                         <strong>{item.character}</strong>
                         <p><SchoolbookPinyin value={item.pinyin} /></p>
                         <span className="mastery-label">
                           {item.mastery === "mastered" ? "已掌握" : "学习中"}
                         </span>
-                      </button>
+                        <button
+                          className="card-open-affordance library-card-open-button"
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openCharacterCard(item);
+                          }}
+                          aria-label={`打开${item.character}的学习字卡`}
+                        >
+                          <ArrowsOut weight="bold" />
+                          打开字卡
+                        </button>
+                      </article>
                     ))}
                   </div>
                 </details>
@@ -1125,9 +1491,6 @@ export default function Home() {
         <div
           className="character-overlay"
           role="presentation"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setDetailIndex(null);
-          }}
         >
           <section
             className="character-dialog"
@@ -1139,7 +1502,7 @@ export default function Home() {
               className="character-dialog-close"
               type="button"
               autoFocus
-              onClick={() => setDetailIndex(null)}
+              onClick={closeCharacterCard}
               aria-label="关闭字卡"
             >
               <X weight="bold" />
@@ -1147,27 +1510,21 @@ export default function Home() {
 
             <div className="character-card-stage">
               <div
-                className={`floating-character-card ${cardMotion}`}
+                ref={characterCardRef}
+                className="floating-character-card"
                 onPointerDown={handleCardPointerDown}
                 onPointerMove={handleCardPointerMove}
                 onPointerUp={handleCardPointerEnd}
-                onPointerCancel={handleCardPointerEnd}
-                onAnimationEnd={finishCardSwipe}
-                style={
-                  cardMotion
-                    ? undefined
-                    : {
-                        transform: `translateX(${cardDrag}px) rotate(${cardDrag / 45}deg)`,
-                        transition:
-                          cardDragStartRef.current === null
-                            ? "transform 180ms ease"
-                            : "none",
-                      }
-                }
+                onPointerCancel={handleCardPointerCancel}
               >
                 <span className="floating-card-count">
                   {detailIndex + 1} / {characters.length}
                 </span>
+                <div className="floating-card-swipe-hint" role="note">
+                  <span>← 左划下一个</span>
+                  <i aria-hidden="true">·</i>
+                  <span>右划上一个 →</span>
+                </div>
                 <div className="floating-card-learning">
                   <div className="floating-card-identity">
                     <strong>{characters[detailIndex].character}</strong>
@@ -1187,13 +1544,71 @@ export default function Home() {
                       点击朗读
                     </button>
                   </div>
-                  <StrokeOrder character={characters[detailIndex].character} />
-                  <WritingPractice character={characters[detailIndex].character} />
+                  {strokeReadyCharacter ===
+                  characters[detailIndex].character ? (
+                    <StrokeOrder
+                      character={characters[detailIndex].character}
+                    />
+                  ) : (
+                    <div
+                      className="stroke-order stroke-order-placeholder"
+                      aria-busy="true"
+                      aria-label="正在准备笔顺演示"
+                    >
+                      <div className="stroke-order-heading">
+                        <span>笔顺演示</span>
+                        <small>准备中</small>
+                      </div>
+                      <div className="stroke-order-content">
+                        <div className="stroke-order-live">
+                          <div className="stroke-order-canvas">
+                            <strong>
+                              {characters[detailIndex].character}
+                            </strong>
+                          </div>
+                          <small>田字格预览</small>
+                        </div>
+                        <div className="stroke-order-placeholder-copy">
+                          正在准备动态笔顺…
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  {!isMobileLayout && (
+                    practiceReadyCharacter ===
+                    characters[detailIndex].character ? (
+                      <WritingPractice
+                        character={characters[detailIndex].character}
+                      />
+                    ) : (
+                      <div
+                        className="writing-practice writing-practice-placeholder"
+                        aria-busy="true"
+                      >
+                        <strong>书写练习</strong>
+                        <span>正在准备练习格…</span>
+                      </div>
+                    )
+                  )}
                 </div>
               </div>
             </div>
           </section>
         </div>
+      )}
+
+      {showCardCoachmark && (
+        <aside className="card-open-coachmark" role="status">
+          <ArrowsOut weight="bold" />
+          <span>点击“打开字卡/拼音卡”可以放大查看</span>
+          <button
+            type="button"
+            onClick={() => setShowCardCoachmark(false)}
+            aria-label="关闭卡片操作提示"
+          >
+            <X weight="bold" />
+          </button>
+        </aside>
       )}
 
       <nav className="bottom-nav" aria-label="主要导航">

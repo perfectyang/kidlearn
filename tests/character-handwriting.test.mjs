@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import characterData from "../public/hanzi-data/字.json" with { type: "json" };
-import { gradeCharacterWriting } from "../lib/character-handwriting.ts";
+import {
+  gradeCharacterWriting,
+  validateCharacterStroke,
+} from "../lib/character-handwriting.ts";
 
 const asWrittenStrokes = (transform = (point) => point) =>
   characterData.medians.map((median, strokeNum) => ({
@@ -42,4 +45,37 @@ test("rejects strokes that are in order but severely incomplete", () => {
   );
   assert.equal(grade.status, "incorrect");
   assert.match(grade.message, /没有写完整|需要调整/);
+});
+
+test("never accepts a later stroke after repeated wrong-order attempts", () => {
+  const wrongFirstStroke = {
+    path: "",
+    points: characterData.medians[1].map(([x, y]) => ({ x, y })),
+    strokeNum: 0,
+  };
+
+  for (let attempt = 1; attempt <= 20; attempt += 1) {
+    const validation = validateCharacterStroke(
+      characterData,
+      wrongFirstStroke,
+      0,
+    );
+    assert.equal(
+      validation.accepted,
+      false,
+      `wrong stroke was accepted on attempt ${attempt}`,
+    );
+  }
+});
+
+test("accepts the expected stroke with the correct direction", () => {
+  const correctFirstStroke = {
+    path: "",
+    points: characterData.medians[0].map(([x, y]) => ({ x, y })),
+    strokeNum: 0,
+  };
+  assert.equal(
+    validateCharacterStroke(characterData, correctFirstStroke, 0).accepted,
+    true,
+  );
 });

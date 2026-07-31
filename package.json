@@ -8,6 +8,9 @@
     "db:init": "node scripts/init-sqlite.mjs",
     "db:import-primary": "node scripts/import-primary-characters.mjs",
     "db:seed-turso": "node --env-file=.env.local scripts/seed-turso.mjs",
+    "audio:audit": "node scripts/audit-pinyin-audio.mjs",
+    "audio:generate": "node scripts/generate-cosyvoice-audio.mjs",
+    "audio:sample:azure": "node scripts/generate-azure-speech-samples.mjs",
     "start": "next start",
     "test:node": "node --test tests/*.test.mjs"
   },

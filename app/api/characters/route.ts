@@ -5,6 +5,7 @@ import {
   characterPronunciation,
   charactersMatchingCorrectedPronunciation,
 } from "@/lib/character-pronunciation";
+import { characterPronunciationOptions } from "@/lib/pronunciation-choices";
 import { normalizeSourceCategory } from "@/lib/source-category";
 
 type CharacterRow = {
@@ -133,12 +134,19 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as {
       characters?: unknown;
       sourceText?: unknown;
+      pronunciations?: unknown;
     };
     const requested = Array.isArray(body.characters)
       ? body.characters.filter((item): item is string => typeof item === "string")
       : [];
     const characters = extractUniqueCharacters(requested.join(""));
     const sourceText = normalizeSourceCategory(body.sourceText);
+    const requestedPronunciations =
+      body.pronunciations
+      && typeof body.pronunciations === "object"
+      && !Array.isArray(body.pronunciations)
+        ? body.pronunciations as Record<string, unknown>
+        : null;
 
     if (!characters.length) {
       return NextResponse.json(
@@ -148,9 +156,32 @@ export async function POST(request: NextRequest) {
     }
 
     const limitedCharacters = characters.slice(0, 80);
+    const readings = new Map<string, string>();
+    for (const character of limitedCharacters) {
+      const selectedReading = requestedPronunciations?.[character];
+      if (requestedPronunciations && typeof selectedReading !== "string") {
+        return NextResponse.json(
+          { message: `请先确认“${character}”的读音。` },
+          { status: 400 },
+        );
+      }
+      if (typeof selectedReading === "string") {
+        const allowedReadings = characterPronunciationOptions(character);
+        if (!allowedReadings.includes(selectedReading)) {
+          return NextResponse.json(
+            { message: `“${character}”的读音无效，请重新选择。` },
+            { status: 400 },
+          );
+        }
+        readings.set(character, selectedReading);
+      } else {
+        readings.set(character, characterPronunciation(character));
+      }
+    }
+
     const results = await db.batch(
       limitedCharacters.map((character) => {
-        const reading = characterPronunciation(character);
+        const reading = readings.get(character) as string;
         return {
           sql: `INSERT OR IGNORE INTO characters
                   (hanzi, pinyin, source_text, mastery, next_review_at)

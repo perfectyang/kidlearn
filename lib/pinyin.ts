@@ -63,8 +63,10 @@ export const PINYIN_ITEMS: PinyinItem[] = [
 
 export const PINYIN_BY_ID = new Map(PINYIN_ITEMS.map((item) => [item.id, item]));
 
+const AUDIO_LIBRARY_VERSION = "audio-cmn-human-20260731";
+
 export function pinyinAudioUrl(key: string) {
-  return `/pinyin-audio-hq/cmn-${key}.mp3`;
+  return `/pinyin-audio-hq/cmn-${key}.mp3?v=${AUDIO_LIBRARY_VERSION}`;
 }
 
 const clearInitialAudioKeys: Partial<Record<string, string>> = {
@@ -114,12 +116,11 @@ export function pinyinReadingAudioKey(reading: string) {
     .replace(/[^a-zv]/g, "");
 
   if (!base) return "";
-  const tone = Number(numberedTone ?? markedTone ?? 1);
-  const normalizedTone = tone === 5 ? 1 : tone;
+  const tone = Number(numberedTone ?? markedTone ?? 5);
 
   // The source library names this one historical recording with "jv".
-  if (base === "ju" && normalizedTone === 4) return "jv4";
-  return `${base}${normalizedTone}`;
+  if (base === "ju" && tone === 4) return "jv4";
+  return `${base}${tone}`;
 }
 
 export function toSchoolbookPinyin(value: string) {

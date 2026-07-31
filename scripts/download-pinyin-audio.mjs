@@ -5,6 +5,13 @@ const output = path.join(process.cwd(), "public", "pinyin-audio-hq");
 
 await mkdir(output, { recursive: true });
 
+const clearerRecordings = new Map([
+  [
+    "cmn-pan1.mp3",
+    "https://raw.githubusercontent.com/hugolpz/audio-cmn/master/96k/hsk/cmn-%E6%94%80.mp3",
+  ],
+]);
+
 const treeResponse = await fetch(
   "https://api.github.com/repos/hugolpz/audio-cmn/git/trees/master?recursive=1",
   { headers: { Accept: "application/vnd.github+json", "User-Agent": "kidlearn-audio-downloader" } },
@@ -39,7 +46,9 @@ async function downloadNext() {
       // The file is not present yet.
     }
 
-    const url = `https://raw.githubusercontent.com/hugolpz/audio-cmn/master/${sourcePath}`;
+    const url =
+      clearerRecordings.get(filename) ??
+      `https://raw.githubusercontent.com/hugolpz/audio-cmn/master/${sourcePath}`;
     const response = await fetch(url);
     if (!response.ok) {
       missing.push(`${filename} (${response.status})`);

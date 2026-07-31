@@ -46,6 +46,33 @@
 
 打开 `http://localhost:3000`。手机摄像头在非 localhost 环境中需要 HTTPS。
 
+## 普通话音频
+
+线上朗读使用 `public/pinyin-audio-hq/` 中的静态 MP3，不依赖孩子设备里的
+系统语音，也不会把 TTS 模型打进 Vercel 或 EdgeOne 部署包。
+
+- 默认使用 `audio-cmn` 的 Chen Wang 真人普通话音节录音，授权为 CC BY-SA。
+- 手动添加词语时，系统会按上下文推荐多音字读音；有歧义的字可以逐个选择。
+- 没有声调符号的拼音按轻声处理；原真人库的轻声历史上与对应基础音节共用录音。
+- 检查数据库中每个读音是否有对应音频：
+
+  ```bash
+  npm run audio:audit
+  ```
+
+如需对比 Azure 专业播音音色，在本地环境变量中设置
+`AZURE_SPEECH_KEY` 和 `AZURE_SPEECH_REGION`，然后运行：
+
+```bash
+npm run audio:sample:azure
+```
+
+脚本使用 `zh-CN-YunyangNeural` 的 `narration-professional` 风格和 SAPI
+拼音音素，生成 30 个声母、前后鼻音、四声、轻声及多音字代表样本到
+`/tmp/kidlearn-azure-speech-samples`。样本仅用于和当前真人库对比，不会直接
+覆盖项目音频。旧的本地 CosyVoice 生成命令仍保留为可选实验工具，但不再作为
+识字库默认音源。
+
 ## SQLite 数据
 
 - 数据库结构定义在 `database/schema.sql`。

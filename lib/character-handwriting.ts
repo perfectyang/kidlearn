@@ -21,6 +21,12 @@ type CharacterStrokeData = {
   medians: number[][][];
 };
 
+export type CharacterStrokeValidation = {
+  accepted: boolean;
+  geometryDistance: number;
+  lengthRatio: number;
+};
+
 function clamp(value: number, minimum = 0, maximum = 1) {
   return Math.min(maximum, Math.max(minimum, value));
 }
@@ -83,6 +89,58 @@ function averagePathDistance(
     samples += 1;
   }
   return samples ? total / samples : 1024;
+}
+
+export function validateCharacterStroke(
+  characterData: CharacterStrokeData,
+  writtenStroke: WrittenCharacterStroke,
+  expectedStrokeNum: number,
+): CharacterStrokeValidation {
+  if (writtenStroke.strokeNum !== expectedStrokeNum) {
+    return {
+      accepted: false,
+      geometryDistance: Number.POSITIVE_INFINITY,
+      lengthRatio: 0,
+    };
+  }
+
+  const target = characterData.medians[expectedStrokeNum]?.map(([x, y]) => ({
+    x,
+    y,
+  })) ?? [];
+  if (writtenStroke.points.length < 2 || target.length < 2) {
+    return {
+      accepted: false,
+      geometryDistance: Number.POSITIVE_INFINITY,
+      lengthRatio: 0,
+    };
+  }
+
+  const forwardDistance = averagePathDistance(writtenStroke.points, target);
+  const reverseDistance = averagePathDistance(target, writtenStroke.points);
+  const geometryDistance = forwardDistance * 0.58 + reverseDistance * 0.42;
+  const targetLength = pathLength(target);
+  const writtenLength = pathLength(writtenStroke.points);
+  const lengthRatio =
+    targetLength && writtenLength
+      ? Math.min(targetLength, writtenLength) /
+        Math.max(targetLength, writtenLength)
+      : 0;
+  const startDistance = distance(writtenStroke.points[0], target[0]);
+  const endDistance = distance(
+    writtenStroke.points[writtenStroke.points.length - 1],
+    target[target.length - 1],
+  );
+
+  return {
+    accepted:
+      geometryDistance <= 185 &&
+      lengthRatio >= 0.42 &&
+      startDistance <= 230 &&
+      endDistance <= 260,
+    geometryDistance,
+    lengthRatio,
+  };
 }
 
 export function gradeCharacterWriting(

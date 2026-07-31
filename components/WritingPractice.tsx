@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import HanziWriter, { type CharacterJson } from "hanzi-writer";
 import {
   gradeCharacterWriting,
+  validateCharacterStroke,
   type CharacterWritingGrade,
   type WrittenCharacterStroke,
 } from "@/lib/character-handwriting";
@@ -102,26 +103,37 @@ export function WritingPractice({ character }: WritingPracticeProps) {
         strokeFadeDuration: 0,
         highlightColor: "#f29b24",
         highlightCompleteColor: "#2f7a55",
-        leniency: 3,
-        averageDistanceThreshold: 700,
+        leniency: 1,
+        averageDistanceThreshold: 350,
         acceptBackwardsStrokes: false,
         markStrokeCorrectAfterMisses: false,
         charDataLoader: loadCharacterData,
       });
       writers[index] = writer;
-      void writer
-        .quiz({
+      let validationCharacterData: CharacterJson | null = null;
+
+      const showRejectedStroke = (strokeNum: number) => {
+        const grade: CharacterWritingGrade = {
+          status: "incorrect",
+          score: 0,
+          message: `第 ${strokeNum + 1} 笔的笔顺、方向或位置不对`,
+        };
+        setGrades((current) => ({ ...current, [index]: grade }));
+        setFeedback({ index, grade });
+      };
+
+      const startQuiz = (quizStartStrokeNum = 0) =>
+        writer.quiz({
+          leniency: 1,
+          averageDistanceThreshold: 350,
+          acceptBackwardsStrokes: false,
+          markStrokeCorrectAfterMisses: false,
+          quizStartStrokeNum,
           showHintAfterMisses: false,
           highlightOnComplete: false,
           onMistake: (stroke) => {
             if (revisionsRef.current[index] !== revision) return;
-            const grade: CharacterWritingGrade = {
-              status: "incorrect",
-              score: 0,
-              message: `第 ${stroke.strokeNum + 1} 笔的笔顺、方向或位置不对`,
-            };
-            setGrades((current) => ({ ...current, [index]: grade }));
-            setFeedback({ index, grade });
+            showRejectedStroke(stroke.strokeNum);
           },
           onCorrectStroke: (stroke) => {
             if (revisionsRef.current[index] !== revision) return;
@@ -133,6 +145,25 @@ export function WritingPractice({ character }: WritingPracticeProps) {
               color: drawingColor,
               width: drawingWidth,
             };
+            const expectedStrokeNum = handwritingRef.current[index].length;
+            const validation = validationCharacterData
+              ? validateCharacterStroke(
+                  validationCharacterData,
+                  nextStroke,
+                  expectedStrokeNum,
+                )
+              : { accepted: false };
+            if (stroke.isBackwards || !validation.accepted) {
+              showRejectedStroke(expectedStrokeNum);
+              // HanziWriter advances its internal counter immediately after this
+              // callback. Restarting in the next task puts it back on the same
+              // expected stroke, regardless of how many failed attempts occurred.
+              setTimeout(() => {
+                if (revisionsRef.current[index] !== revision) return;
+                void startQuiz(expectedStrokeNum).catch(() => setLoadFailed(true));
+              }, 0);
+              return;
+            }
             handwritingRef.current[index] = [
               ...handwritingRef.current[index],
               nextStroke,
@@ -172,6 +203,14 @@ export function WritingPractice({ character }: WritingPracticeProps) {
               setLoadFailed(true);
             }
           },
+        })
+        .catch(() => setLoadFailed(true));
+
+      void loadCharacterData(character)
+        .then((characterData) => {
+          if (revisionsRef.current[index] !== revision) return;
+          validationCharacterData = characterData;
+          return startQuiz();
         })
         .catch(() => setLoadFailed(true));
     };

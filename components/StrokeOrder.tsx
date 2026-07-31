@@ -24,6 +24,7 @@ export function StrokeOrder({ character }: StrokeOrderProps) {
   const [strokeData, setStrokeData] = useState<CharacterJson | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [words, setWords] = useState<string[] | null>(null);
+  const [isPlaying, setIsPlaying] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -47,6 +48,7 @@ export function StrokeOrder({ character }: StrokeOrderProps) {
     let active = true;
     setLoadFailed(false);
     setStrokeData(null);
+    setIsPlaying(true);
     target.replaceChildren();
     const writer = HanziWriter.create(target, character, {
       width: 148,
@@ -74,26 +76,38 @@ export function StrokeOrder({ character }: StrokeOrderProps) {
       },
     });
     writerRef.current = writer;
-    void writer.animateCharacter();
+    void writer.loopCharacterAnimation();
 
     return () => {
       active = false;
+      void writer.pauseAnimation();
       writerRef.current = null;
       target.replaceChildren();
     };
   }, [character]);
 
-  function replay() {
+  function togglePlayback() {
     if (!writerRef.current || loadFailed) return;
-    void writerRef.current.animateCharacter();
+    if (isPlaying) {
+      setIsPlaying(false);
+      void writerRef.current.pauseAnimation();
+      return;
+    }
+    setIsPlaying(true);
+    void writerRef.current.resumeAnimation();
   }
 
   return (
     <div className="stroke-order">
       <div className="stroke-order-heading">
         <span>笔顺演示</span>
-        <button type="button" onClick={replay} disabled={loadFailed}>
-          ↻ 重播
+        <button
+          type="button"
+          onClick={togglePlayback}
+          disabled={loadFailed}
+          aria-pressed={!isPlaying}
+        >
+          {isPlaying ? "Ⅱ 暂停" : "▶ 继续"}
         </button>
       </div>
       <div className="stroke-order-content">
