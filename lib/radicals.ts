@@ -27,7 +27,7 @@ export const RADICALS: RadicalItem[] = [
   { id: "sun", symbol: "日", baseCharacter: "日", name: "日字旁", pinyin: "rì zì páng", meaning: "多与太阳、时间或光亮有关", position: "左侧或上方", stage: "一年级常用", examples: ["明", "晴", "时"], kangxiNumbers: [72] },
   { id: "moon", symbol: "月", baseCharacter: "月", name: "月字旁", pinyin: "yuè zì páng", meaning: "常与月亮、时间或身体有关", position: "左侧或右侧", stage: "一年级常用", examples: ["朋", "明", "脸"], kangxiNumbers: [74, 130] },
   { id: "roof", symbol: "宀", baseCharacter: "宀", name: "宝盖头", pinyin: "bǎo gài tóu", meaning: "多与房屋、居所有关", position: "上方", stage: "一年级常用", examples: ["家", "安", "室"], kangxiNumbers: [40] },
-  { id: "earth", symbol: "土", baseCharacter: "土", name: "提土旁", pinyin: "tí tǔ páng", meaning: "多与土地、建筑有关", position: "左侧或下方", stage: "一年级常用", examples: ["地", "场", "城"], kangxiNumbers: [32] },
+  { id: "earth", symbol: "⼟", baseCharacter: "土", name: "提土旁", pinyin: "tí tǔ páng", meaning: "多与土地、建筑有关", position: "左侧", stage: "一年级常用", examples: ["地", "场", "城"], kangxiNumbers: [32], note: "作左偏旁时末横变为提。" },
   { id: "mountain", symbol: "山", baseCharacter: "山", name: "山字旁", pinyin: "shān zì páng", meaning: "多与山地、地形有关", position: "左侧或上方", stage: "一年级常用", examples: ["岭", "峰", "岛"], kangxiNumbers: [46] },
   { id: "fire", symbol: "火", baseCharacter: "火", name: "火字旁", pinyin: "huǒ zì páng", meaning: "多与火、热或光有关", position: "左侧", stage: "一年级常用", examples: ["灯", "烧", "烟"], kangxiNumbers: [86] },
   { id: "ice", symbol: "冫", baseCharacter: "冰", name: "两点水", pinyin: "liǎng diǎn shuǐ", meaning: "多与寒冷、冰有关", position: "左侧", stage: "一年级常用", examples: ["冰", "冷", "冻"], kangxiNumbers: [15] },
@@ -68,7 +68,7 @@ export const RADICALS: RadicalItem[] = [
   { id: "cart", symbol: "车", baseCharacter: "車", name: "车字旁", pinyin: "chē zì páng", meaning: "多与车辆、运输有关", position: "左侧", stage: "二至三年级", examples: ["轮", "辆", "轻"], kangxiNumbers: [159] },
   { id: "page", symbol: "页", baseCharacter: "頁", name: "页字旁", pinyin: "yè zì páng", meaning: "常与头、脸或页面有关", position: "右侧", stage: "二至三年级", examples: ["顶", "领", "题"], kangxiNumbers: [181] },
   { id: "fish", symbol: "鱼", baseCharacter: "魚", name: "鱼字旁", pinyin: "yú zì páng", meaning: "多与鱼、水生动物有关", position: "左侧或下方", stage: "二至三年级", examples: ["鲜", "鲤", "鲸"], kangxiNumbers: [195] },
-  { id: "bamboo", symbol: "竹", baseCharacter: "竹", name: "竹字头", pinyin: "zhú zì tóu", meaning: "多与竹子或竹制品有关", position: "上方", stage: "二至三年级", examples: ["笔", "笑", "篮"], kangxiNumbers: [118] },
+  { id: "bamboo", symbol: "⺮", baseCharacter: "竹", name: "竹字头", pinyin: "zhú zì tóu", meaning: "多与竹子或竹制品有关", position: "上方", stage: "二至三年级", examples: ["笔", "笑", "篮"], kangxiNumbers: [118] },
   { id: "rain", symbol: "雨", baseCharacter: "雨", name: "雨字头", pinyin: "yǔ zì tóu", meaning: "多与天气、降水有关", position: "上方", stage: "二至三年级", examples: ["雪", "雷", "雾"], kangxiNumbers: [173] },
   { id: "cave", symbol: "穴", baseCharacter: "穴", name: "穴宝盖", pinyin: "xué bǎo gài", meaning: "多与洞穴、空间有关", position: "上方", stage: "二至三年级", examples: ["空", "窗", "穿"], kangxiNumbers: [116] },
 

@@ -13,8 +13,10 @@ export type WrittenCharacterStroke = {
 
 export type CharacterWritingGrade = {
   status: "correct" | "almost" | "incorrect";
-  score: number;
+  score: number | null;
   message: string;
+  shapeCorrect: boolean;
+  orderCorrect: boolean;
 };
 
 type CharacterStrokeData = {
@@ -148,31 +150,73 @@ export function gradeCharacterWriting(
   writtenStrokes: WrittenCharacterStroke[],
 ): CharacterWritingGrade {
   if (writtenStrokes.length !== characterData.medians.length) {
-    return { status: "incorrect", score: 0, message: "笔画还没有写完整" };
+    const missing = Math.max(0, characterData.medians.length - writtenStrokes.length);
+    return {
+      status: "incorrect",
+      score: null,
+      message: missing ? `这个字还没有写完整，还差 ${missing} 笔` : "这个字的笔画数量不对，请对照示例重写",
+      shapeCorrect: false,
+      orderCorrect: false,
+    };
   }
 
-  const strokeScores = writtenStrokes.map((stroke) => {
-    const target = characterData.medians[stroke.strokeNum]?.map(([x, y]) => ({
-      x,
-      y,
-    })) ?? [];
-    const forwardDistance = averagePathDistance(stroke.points, target);
-    const reverseDistance = averagePathDistance(target, stroke.points);
-    const geometryDistance = forwardDistance * 0.58 + reverseDistance * 0.42;
-    const geometryScore = clamp(1 - geometryDistance / 270);
-    const targetLength = pathLength(target);
-    const writtenLength = pathLength(stroke.points);
-    const lengthRatio =
-      targetLength && writtenLength
-        ? Math.min(targetLength, writtenLength) /
-          Math.max(targetLength, writtenLength)
-        : 0;
-    const completenessScore = clamp((lengthRatio - 0.28) / 0.72);
+  const targets = characterData.medians.map((median) =>
+    median.map(([x, y]) => ({ x, y })),
+  );
+  const comparisons = writtenStrokes.map((stroke) =>
+    targets.map((target) => {
+      const forwardDistance = averagePathDistance(stroke.points, target);
+      const reverseDistance = averagePathDistance(target, stroke.points);
+      const geometryDistance = forwardDistance * 0.58 + reverseDistance * 0.42;
+      const targetLength = pathLength(target);
+      const writtenLength = pathLength(stroke.points);
+      const lengthRatio =
+        targetLength && writtenLength
+          ? Math.min(targetLength, writtenLength) /
+            Math.max(targetLength, writtenLength)
+          : 0;
+      return {
+        geometryDistance,
+        lengthRatio,
+        cost: geometryDistance + (1 - lengthRatio) * 140,
+      };
+    }),
+  );
+  const assignment = minimumCostAssignment(
+    comparisons.map((row) => row.map((comparison) => comparison.cost)),
+  );
+  const strokeScores = writtenStrokes.map((stroke, writtenIndex) => {
+    const targetIndex = assignment[writtenIndex];
+    const target = targets[targetIndex] ?? [];
+    const comparison = comparisons[writtenIndex]?.[targetIndex] ?? {
+      geometryDistance: 1024,
+      lengthRatio: 0,
+    };
+    const geometryScore = clamp(1 - comparison.geometryDistance / 360);
+    const completenessScore = clamp((comparison.lengthRatio - 0.22) / 0.78);
+    const writtenStart = stroke.points[0];
+    const writtenEnd = stroke.points[stroke.points.length - 1];
+    const targetStart = target[0];
+    const targetEnd = target[target.length - 1];
+    const forwardEndpointDistance =
+      writtenStart && writtenEnd && targetStart && targetEnd
+        ? distance(writtenStart, targetStart) + distance(writtenEnd, targetEnd)
+        : Number.POSITIVE_INFINITY;
+    const reverseEndpointDistance =
+      writtenStart && writtenEnd && targetStart && targetEnd
+        ? distance(writtenStart, targetEnd) + distance(writtenEnd, targetStart)
+        : Number.POSITIVE_INFINITY;
+    const directionCorrect = !(
+      reverseEndpointDistance + 90 < forwardEndpointDistance &&
+      reverseEndpointDistance < forwardEndpointDistance * 0.72
+    );
     return {
-      strokeNum: stroke.strokeNum,
-      score: geometryScore * 0.78 + completenessScore * 0.22,
-      geometryDistance,
-      lengthRatio,
+      writtenIndex,
+      targetIndex,
+      score: geometryScore * 0.82 + completenessScore * 0.18,
+      geometryDistance: comparison.geometryDistance,
+      lengthRatio: comparison.lengthRatio,
+      directionCorrect,
     };
   });
 
@@ -182,23 +226,126 @@ export function gradeCharacterWriting(
   const weakestStroke = strokeScores.reduce((weakest, stroke) =>
     stroke.score < weakest.score ? stroke : weakest,
   );
-  const totalScore = averageScore * 0.74 + weakestStroke.score * 0.26;
-  const score = Math.round(totalScore * 100);
-  let message = `第 ${weakestStroke.strokeNum + 1} 笔的位置或形状需要调整`;
-  if (weakestStroke.lengthRatio < 0.48) {
-    message = `第 ${weakestStroke.strokeNum + 1} 笔没有写完整`;
-  } else if (weakestStroke.geometryDistance > 190) {
-    message = `第 ${weakestStroke.strokeNum + 1} 笔偏离正确位置较多`;
+  const shapeQuality = averageScore * 0.78 + weakestStroke.score * 0.22;
+  const shapeCorrect =
+    shapeQuality >= 0.5 &&
+    weakestStroke.score >= 0.2 &&
+    weakestStroke.lengthRatio >= 0.27;
+
+  if (!shapeCorrect) {
+    const targetNumber = weakestStroke.targetIndex + 1;
+    let message = `这个字的第 ${targetNumber} 笔位置或形状偏差较大，请对照示例调整`;
+    if (weakestStroke.lengthRatio < 0.38) {
+      message = `这个字的第 ${targetNumber} 笔没有写完整，请把这一笔写到位`;
+    } else if (weakestStroke.geometryDistance > 230) {
+      message = `这个字的第 ${targetNumber} 笔位置不对，请注意起笔、收笔和占格`;
+    }
+    return {
+      status: "incorrect",
+      score: null,
+      message,
+      shapeCorrect: false,
+      orderCorrect: false,
+    };
   }
 
-  if (weakestStroke.lengthRatio < 0.36) {
-    return { status: "incorrect", score, message };
+  const firstSequenceMistake = strokeScores.find(
+    (stroke) => stroke.targetIndex !== stroke.writtenIndex,
+  );
+  const firstDirectionMistake = strokeScores.find(
+    (stroke) => !stroke.directionCorrect,
+  );
+  const orderCorrect = !firstSequenceMistake && !firstDirectionMistake;
+  const sequenceAccuracy =
+    strokeScores.filter((stroke) => stroke.targetIndex === stroke.writtenIndex)
+      .length / strokeScores.length;
+  const directionAccuracy =
+    strokeScores.filter((stroke) => stroke.directionCorrect).length /
+    strokeScores.length;
+  const orderQuality = sequenceAccuracy * 0.75 + directionAccuracy * 0.25;
+  const score = Math.round((shapeQuality * 0.85 + orderQuality * 0.15) * 100);
+
+  if (firstSequenceMistake) {
+    return {
+      status: "almost",
+      score,
+      message: `字形正确，但第 ${firstSequenceMistake.writtenIndex + 1} 笔顺序不对，这里应该写第 ${firstSequenceMistake.targetIndex + 1} 笔`,
+      shapeCorrect: true,
+      orderCorrect: false,
+    };
   }
-  if (totalScore >= 0.62 && weakestStroke.score >= 0.38) {
-    return { status: "correct", score, message: "笔顺和字形都正确" };
+  if (firstDirectionMistake) {
+    return {
+      status: "almost",
+      score,
+      message: `字形正确，但第 ${firstDirectionMistake.writtenIndex + 1} 笔的书写方向反了`,
+      shapeCorrect: true,
+      orderCorrect: false,
+    };
   }
-  if (totalScore >= 0.45 && weakestStroke.score >= 0.24) {
-    return { status: "almost", score, message };
+  return {
+    status: "correct",
+    score,
+    message: "字形和笔顺都正确",
+    shapeCorrect: true,
+    orderCorrect: true,
+  };
+}
+
+function minimumCostAssignment(costs: number[][]) {
+  const size = costs.length;
+  if (!size) return [];
+  const rowPotential = Array(size + 1).fill(0);
+  const columnPotential = Array(size + 1).fill(0);
+  const matchedRow = Array(size + 1).fill(0);
+  const previousColumn = Array(size + 1).fill(0);
+
+  for (let row = 1; row <= size; row += 1) {
+    matchedRow[0] = row;
+    let currentColumn = 0;
+    const minimum = Array(size + 1).fill(Number.POSITIVE_INFINITY);
+    const used = Array(size + 1).fill(false);
+    do {
+      used[currentColumn] = true;
+      const currentRow = matchedRow[currentColumn];
+      let delta = Number.POSITIVE_INFINITY;
+      let nextColumn = 0;
+      for (let column = 1; column <= size; column += 1) {
+        if (used[column]) continue;
+        const candidate =
+          (costs[currentRow - 1]?.[column - 1] ?? 1_000_000) -
+          rowPotential[currentRow] -
+          columnPotential[column];
+        if (candidate < minimum[column]) {
+          minimum[column] = candidate;
+          previousColumn[column] = currentColumn;
+        }
+        if (minimum[column] < delta) {
+          delta = minimum[column];
+          nextColumn = column;
+        }
+      }
+      for (let column = 0; column <= size; column += 1) {
+        if (used[column]) {
+          rowPotential[matchedRow[column]] += delta;
+          columnPotential[column] -= delta;
+        } else {
+          minimum[column] -= delta;
+        }
+      }
+      currentColumn = nextColumn;
+    } while (matchedRow[currentColumn] !== 0);
+
+    do {
+      const nextColumn = previousColumn[currentColumn];
+      matchedRow[currentColumn] = matchedRow[nextColumn];
+      currentColumn = nextColumn;
+    } while (currentColumn !== 0);
   }
-  return { status: "incorrect", score, message };
+
+  const assignment = Array(size).fill(-1);
+  for (let column = 1; column <= size; column += 1) {
+    if (matchedRow[column]) assignment[matchedRow[column] - 1] = column - 1;
+  }
+  return assignment;
 }

@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import HanziWriter, { type CharacterJson } from "hanzi-writer";
+import { useEffect, useId, useRef, useState } from "react";
+import HanziWriter, { type CharacterJson, type StrokeData } from "hanzi-writer";
 import {
   gradeCharacterWriting,
-  validateCharacterStroke,
   type CharacterWritingGrade,
   type WrittenCharacterStroke,
 } from "@/lib/character-handwriting";
@@ -44,6 +43,7 @@ function loadCharacterData(character: string) {
 }
 
 export function WritingPractice({ character }: WritingPracticeProps) {
+  const issuePanelId = useId();
   const targetsRef = useRef<Array<HTMLDivElement | null>>([]);
   const writersRef = useRef<HanziWriter[]>([]);
   const handwritingRef = useRef<WrittenCharacterStroke[][]>(
@@ -68,6 +68,7 @@ export function WritingPractice({ character }: WritingPracticeProps) {
   const [penColor, setPenColor] = useState(PEN_COLORS[0].value);
   const [penWidth, setPenWidth] = useState(3);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [issuesOpen, setIssuesOpen] = useState(false);
 
   useEffect(() => {
     setCompleted(new Set());
@@ -75,6 +76,7 @@ export function WritingPractice({ character }: WritingPracticeProps) {
     setGrades({});
     setFeedback(null);
     setLoadFailed(false);
+    setIssuesOpen(false);
     handwritingRef.current = Array.from(
       { length: PRACTICE_GRID_COUNT },
       () => [],
@@ -110,16 +112,62 @@ export function WritingPractice({ character }: WritingPracticeProps) {
         charDataLoader: loadCharacterData,
       });
       writers[index] = writer;
-      let validationCharacterData: CharacterJson | null = null;
+      let practiceCharacterData: CharacterJson | null = null;
 
-      const showRejectedStroke = (strokeNum: number) => {
-        const grade: CharacterWritingGrade = {
-          status: "incorrect",
-          score: 0,
-          message: `第 ${strokeNum + 1} 笔的笔顺、方向或位置不对`,
+      const recordStroke = (stroke: StrokeData) => {
+        if (revisionsRef.current[index] !== revision || !practiceCharacterData) return;
+        const writtenIndex = handwritingRef.current[index].length;
+        if (writtenIndex >= practiceCharacterData.medians.length) return;
+        const bounds = target.getBoundingClientRect();
+        const nextStroke: WrittenCharacterStroke = {
+          path: stroke.drawnPath.pathString,
+          points: stroke.drawnPath.points,
+          // This is the user's actual writing sequence. It is intentionally not
+          // HanziWriter's expected stroke number; final grading matches every
+          // written path to the character before checking the sequence.
+          strokeNum: writtenIndex,
+          color: drawingColor,
+          width: drawingWidth,
         };
-        setGrades((current) => ({ ...current, [index]: grade }));
-        setFeedback({ index, grade });
+        const nextStrokes = [
+          ...handwritingRef.current[index],
+          nextStroke,
+        ];
+        handwritingRef.current[index] = nextStrokes;
+        setHandwriting((current) => ({
+          ...current,
+          [index]: {
+            width: bounds.width,
+            height: bounds.height,
+            strokes: nextStrokes,
+          },
+        }));
+        setGrades((current) => {
+          if (!(index in current)) return current;
+          const next = { ...current };
+          delete next[index];
+          return next;
+        });
+        setFeedback((current) => (current?.index === index ? null : current));
+
+        if (nextStrokes.length === practiceCharacterData.medians.length) {
+          writer.cancelQuiz();
+          const grade = gradeCharacterWriting(practiceCharacterData, nextStrokes);
+          setGrades((current) => ({ ...current, [index]: grade }));
+          setFeedback({ index, grade });
+          if (grade.status === "correct") {
+            setCompleted((current) => new Set(current).add(index));
+          }
+          return;
+        }
+
+        // Move on after every user-drawn stroke, even when it did not match the
+        // currently expected stroke. This keeps writing uninterrupted and lets
+        // the final grader reconstruct the real stroke order afterwards.
+        setTimeout(() => {
+          if (revisionsRef.current[index] !== revision) return;
+          void startQuiz(nextStrokes.length).catch(() => setLoadFailed(true));
+        }, 0);
       };
 
       const startQuiz = (quizStartStrokeNum = 0) =>
@@ -131,85 +179,15 @@ export function WritingPractice({ character }: WritingPracticeProps) {
           quizStartStrokeNum,
           showHintAfterMisses: false,
           highlightOnComplete: false,
-          onMistake: (stroke) => {
-            if (revisionsRef.current[index] !== revision) return;
-            showRejectedStroke(stroke.strokeNum);
-          },
-          onCorrectStroke: (stroke) => {
-            if (revisionsRef.current[index] !== revision) return;
-            const bounds = target.getBoundingClientRect();
-            const nextStroke: WrittenCharacterStroke = {
-              path: stroke.drawnPath.pathString,
-              points: stroke.drawnPath.points,
-              strokeNum: stroke.strokeNum,
-              color: drawingColor,
-              width: drawingWidth,
-            };
-            const expectedStrokeNum = handwritingRef.current[index].length;
-            const validation = validationCharacterData
-              ? validateCharacterStroke(
-                  validationCharacterData,
-                  nextStroke,
-                  expectedStrokeNum,
-                )
-              : { accepted: false };
-            if (stroke.isBackwards || !validation.accepted) {
-              showRejectedStroke(expectedStrokeNum);
-              // HanziWriter advances its internal counter immediately after this
-              // callback. Restarting in the next task puts it back on the same
-              // expected stroke, regardless of how many failed attempts occurred.
-              setTimeout(() => {
-                if (revisionsRef.current[index] !== revision) return;
-                void startQuiz(expectedStrokeNum).catch(() => setLoadFailed(true));
-              }, 0);
-              return;
-            }
-            handwritingRef.current[index] = [
-              ...handwritingRef.current[index],
-              nextStroke,
-            ];
-            setHandwriting((current) => {
-              return {
-                ...current,
-                [index]: {
-                  width: bounds.width,
-                  height: bounds.height,
-                  strokes: handwritingRef.current[index],
-                },
-              };
-            });
-            setGrades((current) => {
-              if (!(index in current)) return current;
-              const next = { ...current };
-              delete next[index];
-              return next;
-            });
-            setFeedback((current) => (current?.index === index ? null : current));
-          },
-          onComplete: async () => {
-            try {
-              const characterData = await loadCharacterData(character);
-              if (revisionsRef.current[index] !== revision) return;
-              const grade = gradeCharacterWriting(
-                characterData,
-                handwritingRef.current[index],
-              );
-              setGrades((current) => ({ ...current, [index]: grade }));
-              setFeedback({ index, grade });
-              if (grade.status === "correct") {
-                setCompleted((current) => new Set(current).add(index));
-              }
-            } catch {
-              setLoadFailed(true);
-            }
-          },
+          onMistake: recordStroke,
+          onCorrectStroke: recordStroke,
         })
         .catch(() => setLoadFailed(true));
 
       void loadCharacterData(character)
         .then((characterData) => {
           if (revisionsRef.current[index] !== revision) return;
-          validationCharacterData = characterData;
+          practiceCharacterData = characterData;
           return startQuiz();
         })
         .catch(() => setLoadFailed(true));
@@ -300,6 +278,11 @@ export function WritingPractice({ character }: WritingPracticeProps) {
     restartCellRef.current(index);
   };
 
+  const issueEntries = Object.entries(grades)
+    .map(([index, grade]) => ({ index: Number(index), grade }))
+    .filter(({ grade }) => grade.status !== "correct")
+    .sort((left, right) => left.index - right.index);
+
   return (
     <section className="writing-practice" aria-label={`练习书写${character}`}>
       <div className="writing-practice-heading">
@@ -309,8 +292,8 @@ export function WritingPractice({ character }: WritingPracticeProps) {
             {loadFailed
               ? "暂无练习数据"
               : feedback
-                ? `第 ${feedback.index + 1} 格：${feedback.grade.message} · ${feedback.grade.score}分`
-                : "写完后自动检查笔顺、字形和完整度"}
+                ? `第 ${feedback.index + 1} 格：${feedback.grade.message}${feedback.grade.score === null ? "" : ` · ${feedback.grade.score}分`}`
+                : "完整写完后，依次检查字形、笔顺并评分"}
           </span>
         </div>
         <button type="button" onClick={() => setResetVersion((version) => version + 1)}>
@@ -345,6 +328,39 @@ export function WritingPractice({ character }: WritingPracticeProps) {
           <strong>{penWidth}</strong>
         </label>
       </div>
+      {issueEntries.length > 0 && (
+        <section className="writing-issues" aria-label={`${character}的书写问题汇总`}>
+          <button
+            className="writing-issues-toggle"
+            type="button"
+            aria-expanded={issuesOpen}
+            aria-controls={issuePanelId}
+            onClick={() => setIssuesOpen((open) => !open)}
+          >
+            <span>
+              <strong>书写问题汇总</strong>
+              <small>{issueEntries.length} 条待改进</small>
+            </span>
+            <span aria-hidden="true">{issuesOpen ? "收起 ︿" : "展开 ﹀"}</span>
+          </button>
+          {issuesOpen && (
+            <ol className="writing-issues-list" id={issuePanelId}>
+              {issueEntries.map(({ index, grade }) => (
+                <li key={index}>
+                  <span className={grade.shapeCorrect ? "order" : "shape"}>
+                    {grade.shapeCorrect ? "笔顺" : "字形"}
+                  </span>
+                  <div>
+                    <strong>第 {index + 1} 格</strong>
+                    <p>{grade.message}</p>
+                  </div>
+                  {grade.score !== null && <b>{grade.score}分</b>}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
       <div className="writing-practice-grid">
         {Array.from({ length: PRACTICE_GRID_COUNT }).map((_, index) => {
           const grade = grades[index];
@@ -397,7 +413,7 @@ export function WritingPractice({ character }: WritingPracticeProps) {
               >
                 ↻
               </button>
-              {grade && (
+              {grade?.score !== null && grade?.score !== undefined && (
                 <span
                   className="practice-score"
                   aria-label={`${grade.message}，${grade.score}分`}

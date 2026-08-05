@@ -19,13 +19,24 @@ test("accepts a character whose strokes follow the standard medians", () => {
   assert.equal(grade.score, 100);
 });
 
+test("accepts a recognizable character with ordinary handwriting variation", () => {
+  const grade = gradeCharacterWriting(
+    characterData,
+    asWrittenStrokes(({ x, y }) => ({ x: x * 0.93 + 28, y: y * 0.94 + 18 })),
+  );
+  assert.equal(grade.shapeCorrect, true);
+  assert.equal(grade.orderCorrect, true);
+  assert.notEqual(grade.score, null);
+});
+
 test("rejects correct stroke order when the whole character is misplaced", () => {
   const grade = gradeCharacterWriting(
     characterData,
     asWrittenStrokes(({ x, y }) => ({ x: x + 300, y: y - 260 })),
   );
   assert.equal(grade.status, "incorrect");
-  assert.ok(grade.score < 45);
+  assert.equal(grade.score, null);
+  assert.equal(grade.shapeCorrect, false);
 });
 
 test("rejects strokes that are in order but severely incomplete", () => {
@@ -44,7 +55,34 @@ test("rejects strokes that are in order but severely incomplete", () => {
     }),
   );
   assert.equal(grade.status, "incorrect");
+  assert.equal(grade.score, null);
   assert.match(grade.message, /没有写完整|需要调整/);
+});
+
+test("checks stroke order only after accepting the completed character shape", () => {
+  const strokes = asWrittenStrokes();
+  [strokes[0], strokes[1]] = [strokes[1], strokes[0]];
+  strokes.forEach((stroke, strokeNum) => {
+    stroke.strokeNum = strokeNum;
+  });
+
+  const grade = gradeCharacterWriting(characterData, strokes);
+  assert.equal(grade.shapeCorrect, true);
+  assert.equal(grade.orderCorrect, false);
+  assert.equal(grade.status, "almost");
+  assert.ok(grade.score > 0);
+  assert.match(grade.message, /笔顺|顺序/);
+});
+
+test("checks a reversed stroke direction only after the shape is complete", () => {
+  const strokes = asWrittenStrokes();
+  strokes[0].points.reverse();
+
+  const grade = gradeCharacterWriting(characterData, strokes);
+  assert.equal(grade.shapeCorrect, true);
+  assert.equal(grade.orderCorrect, false);
+  assert.equal(grade.status, "almost");
+  assert.match(grade.message, /方向/);
 });
 
 test("never accepts a later stroke after repeated wrong-order attempts", () => {

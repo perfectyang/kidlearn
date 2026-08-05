@@ -1835,12 +1835,130 @@ p {
   font-size: 11px;
 }
 
+.writing-issues {
+  margin-bottom: 8px;
+  border: 1px solid rgba(177, 91, 42, 0.2);
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255, 247, 224, 0.88);
+}
+
+.writing-issues-toggle {
+  width: 100%;
+  min-height: 42px;
+  padding: 7px 10px;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #65334b;
+  background: rgba(192, 94, 48, 0.09);
+  text-align: left;
+  cursor: pointer;
+}
+
+.writing-issues-toggle > span:first-child {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.writing-issues-toggle strong {
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.writing-issues-toggle small {
+  color: #936b68;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.writing-issues-toggle > span:last-child {
+  flex: 0 0 auto;
+  color: #7c4658;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.writing-issues-list {
+  max-height: 190px;
+  margin: 0;
+  padding: 5px 7px 7px;
+  overflow-y: auto;
+  display: grid;
+  grid-gap: 5px;
+  gap: 5px;
+  list-style: none;
+}
+
+.writing-issues-list li {
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid rgba(128, 76, 75, 0.12);
+  border-radius: 9px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  grid-gap: 7px;
+  gap: 7px;
+  background: rgba(255, 253, 240, 0.9);
+}
+
+.writing-issues-list li > span {
+  min-width: 34px;
+  padding: 3px 5px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 850;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.writing-issues-list li > span.shape {
+  background: #bd4652;
+}
+
+.writing-issues-list li > span.order {
+  background: #b07017;
+}
+
+.writing-issues-list li > div {
+  min-width: 0;
+  display: grid;
+  grid-gap: 2px;
+  gap: 2px;
+}
+
+.writing-issues-list li strong {
+  color: #61384d;
+  font-size: 10px;
+}
+
+.writing-issues-list li p {
+  margin: 0;
+  color: #765b63;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.writing-issues-list li b {
+  color: #a26719;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
 .writing-practice-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-gap: 7px;
   gap: 7px;
   touch-action: none;
+  max-height: clamp(180px, calc(100vh - 350px), 320px);
+  overflow: auto;
 }
 
 .practice-cell {
@@ -2159,6 +2277,21 @@ p {
   font-family: "Kaiti SC", "STKaiti", "KaiTi", serif;
   font-size: 72px;
   line-height: 1;
+}
+
+.earth-radical-symbol {
+  width: 0.9em;
+  height: 0.9em;
+  display: block;
+  overflow: visible;
+}
+
+.earth-radical-symbol path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .radical-card h3 {

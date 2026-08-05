@@ -36,6 +36,28 @@ test("links known characters to their teaching radical variant", () => {
   assert.equal(radicalForCharacter("都")?.id, "ear-mound-city");
 });
 
+test("uses the teaching forms for 提土旁 and 竹字头", async () => {
+  const earth = RADICALS.find((item) => item.id === "earth");
+  const bamboo = RADICALS.find((item) => item.id === "bamboo");
+  assert.equal(earth?.symbol, "⼟");
+  assert.equal(earth?.position, "左侧");
+  assert.equal(bamboo?.symbol, "⺮");
+
+  const earthData = JSON.parse(
+    await readFile(
+      new URL("../public/hanzi-data/⼟.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.equal(earthData.strokes.length, 3);
+  const finalMedian = earthData.medians[2];
+  assert.ok(
+    finalMedian.at(-1)[0] > finalMedian[0][0] &&
+      finalMedian.at(-1)[1] > finalMedian[0][1],
+    "提土旁的末笔应向右上提",
+  );
+});
+
 test("every radical has usable stroke data and accepts its standard medians", async () => {
   for (const item of RADICALS) {
     const data = JSON.parse(

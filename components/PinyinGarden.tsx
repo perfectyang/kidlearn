@@ -56,8 +56,10 @@ type InkPoint = { x: number; y: number };
 type InkStroke = { points: InkPoint[]; width: number };
 type PinyinGrade = {
   status: "correct" | "almost" | "incorrect";
-  score: number;
+  score: number | null;
   message: string;
+  shapeCorrect: boolean;
+  orderCorrect: boolean;
 };
 
 const PINYIN_STROKE_COUNTS: Record<string, number> = {
@@ -316,14 +318,28 @@ async function gradePinyin(
   const bounds = canvas.getBoundingClientRect();
   const guideText = canvas.parentElement?.querySelector<SVGTextElement>(".pinyin-copy-guide text");
   if (!context || !bounds.width || !bounds.height || !guideText) {
-    return { status: "incorrect", score: 0, message: "请重新写一次" };
+    return {
+      status: "incorrect",
+      score: null,
+      message: "请重新写一次",
+      shapeCorrect: false,
+      orderCorrect: false,
+    };
   }
 
   const targetCanvas = document.createElement("canvas");
   targetCanvas.width = canvas.width;
   targetCanvas.height = canvas.height;
   const target = targetCanvas.getContext("2d", { willReadFrequently: true });
-  if (!target) return { status: "incorrect", score: 0, message: "请重新写一次" };
+  if (!target) {
+    return {
+      status: "incorrect",
+      score: null,
+      message: "请重新写一次",
+      shapeCorrect: false,
+      orderCorrect: false,
+    };
+  }
 
   const guideStyle = getComputedStyle(guideText);
   const scaleX = canvas.width / bounds.width;
@@ -353,7 +369,13 @@ async function gradePinyin(
   const inkBounds = maskBounds(inkMask, canvas.width, canvas.height);
   const targetBounds = maskBounds(targetMask, canvas.width, canvas.height);
   if (!inkBounds || !targetBounds || inkBounds.pixels < 24) {
-    return { status: "incorrect", score: 0, message: "还没有写完整" };
+    return {
+      status: "incorrect",
+      score: null,
+      message: "还没有写完整",
+      shapeCorrect: false,
+      orderCorrect: false,
+    };
   }
 
   const precision = nearbyFraction(
@@ -472,83 +494,116 @@ async function gradePinyin(
   );
   const orderScore =
     countScore * 0.3 + progressionScore * 0.15 + directionScore * 0.25 + letterOrderScore * 0.3;
-  const rawScore = shapeScore * 0.55 + orderScore * 0.25 + gridScore * 0.2;
-  const score = Math.round(rawScore * 100);
 
   const needsUpperGrid = letters.some((letter) => UPPER_GRID_LETTERS.has(letter));
   const needsLowerGrid = letters.some((letter) => LOWER_GRID_LETTERS.has(letter));
-  let message = `再对照一下 ${symbol}`;
+  const weakestLetterMetric = letterShapeMetrics[letterShapes.weakestLetterIndex] ?? {
+    precision: 0,
+    coverage: 0,
+  };
+  const weakestLetterScore =
+    weakestLetterMetric.precision * 0.46 + weakestLetterMetric.coverage * 0.54;
+  const recognizableLetters =
+    weakestLetterMetric.precision >= 0.3 &&
+    weakestLetterMetric.coverage >= 0.34 &&
+    weakestLetterScore >= 0.37;
+  const shapeCorrect =
+    shapeScore >= 0.38 &&
+    gridScore >= 0.32 &&
+    recognizableLetters &&
+    verticalZones.valid;
+
+  let shapeMessage = `字形和 ${symbol} 还不太像，请对照示例调整`;
   if (verticalZones.issue === "missing-upper") {
-    message = `${symbol} 的上伸部分要进入上格`;
+    shapeMessage = `${symbol} 的上伸部分要进入上格`;
   } else if (verticalZones.issue === "unexpected-upper") {
-    message = `${symbol} 不应该伸入上格`;
+    shapeMessage = `${symbol} 不应该伸入上格`;
   } else if (verticalZones.issue === "missing-lower") {
-    message = `${symbol} 的尾部要进入下格`;
+    shapeMessage = `${symbol} 的尾部要进入下格`;
   } else if (verticalZones.issue === "unexpected-lower") {
-    message = `${symbol} 不应该伸入下格`;
+    shapeMessage = `${symbol} 不应该伸入下格`;
   } else if (
     needsUpperGrid &&
     targetBounds.top < canvas.height / 3 &&
     inkBounds.top > canvas.height / 3 + 4
   ) {
-    message = `${symbol} 要写到上格`;
+    shapeMessage = `${symbol} 要写到上格`;
   } else if (
     needsLowerGrid &&
     targetBounds.bottom > (canvas.height * 2) / 3 + 5 &&
     inkBounds.bottom < (canvas.height * 2) / 3 + 4
   ) {
-    message = `${symbol} 的尾部要进入下格`;
-  } else if (centerDifference > 0.1) {
-    message = inkBounds.top > targetBounds.top ? "写得有点低了" : "写得有点高了";
-  } else if (meaningfulStrokes.length < Math.max(1, expectedStrokes * 0.55)) {
-    message = `${symbol} 还有笔画没有写完整`;
-  } else if (letters.length > 1 && letterOrderScore < 0.58) {
-    message = `${symbol} 要按 ${letters.join(" → ")} 的顺序书写`;
-  } else if (!strokeGeometry.valid) {
-    const wrongLetter = letters[strokeGeometry.wrongLetterIndex] ?? symbol;
-    message = `${wrongLetter} 的笔顺：${PINYIN_STROKE_TIPS[wrongLetter] ?? "请按示例顺序书写"}`;
-  } else if (directionScore < 0.58) {
-    const tipLetter = wrongStrokeLetter || letters[0];
-    message = `${tipLetter} 的笔顺：${PINYIN_STROKE_TIPS[tipLetter] ?? "请按示例顺序书写"}`;
-  } else if (orderScore < 0.52) {
-    message = `注意 ${symbol} 的笔顺和书写方向`;
-  } else if (!letterShapes.valid) {
+    shapeMessage = `${symbol} 的尾部要进入下格`;
+  } else if (!recognizableLetters) {
     const wrongLetter = letters[letterShapes.weakestLetterIndex] ?? symbol;
-    message =
-      letterShapes.issue === "missing"
-        ? `${wrongLetter} 还没有写完整`
-        : `写出的字母和 ${wrongLetter} 不一样`;
+    shapeMessage =
+      weakestLetterMetric.coverage < 0.34
+        ? `${wrongLetter} 还没有写完整，请把缺少的部分补全`
+        : `写出的字母和 ${wrongLetter} 不太像，请注意字母形状`;
+  } else if (centerDifference > 0.1) {
+    shapeMessage = inkBounds.top > targetBounds.top ? "写得有点低了" : "写得有点高了";
+  } else if (meaningfulStrokes.length < Math.max(1, expectedStrokes * 0.55)) {
+    shapeMessage = `${symbol} 还有笔画没有写完整`;
   } else if (coverage < 0.46) {
-    message = `${symbol} 还有部分没有写完整`;
+    shapeMessage = `${symbol} 还有部分没有写完整`;
   } else if (precision < 0.42) {
-    message = `字形和 ${symbol} 还不太像`;
+    shapeMessage = `字形和 ${symbol} 还不太像，请注意各字母的位置`;
   }
 
-  if (
-    rawScore >= 0.62 &&
-    shapeScore >= 0.48 &&
-    gridScore >= 0.45 &&
-    letterOrderScore >= 0.58 &&
-    directionScore >= 0.58 &&
-    strokeGeometry.valid &&
-    letterShapes.valid &&
-    verticalZones.valid
-  ) {
-    return { status: "correct", score, message: "书写正确" };
+  // The completed pinyin shape is always judged first. A wrong shape receives
+  // a correction only, without a misleading score or an order diagnosis.
+  if (!shapeCorrect) {
+    return {
+      status: "incorrect",
+      score: null,
+      message: shapeMessage,
+      shapeCorrect: false,
+      orderCorrect: false,
+    };
   }
-  if (!verticalZones.valid) {
-    return { status: "incorrect", score, message };
+
+  const countCorrect = meaningfulStrokes.length === expectedStrokes;
+  const letterSequenceCorrect = letters.length <= 1 || letterOrderScore >= 0.55;
+  const directionCorrect = directionScore >= 0.52;
+  const progressionCorrect = progressionScore >= 0.55;
+  const orderCorrect =
+    countCorrect &&
+    letterSequenceCorrect &&
+    directionCorrect &&
+    progressionCorrect &&
+    strokeGeometry.valid;
+  const finalScore = Math.round(
+    (shapeScore * 0.62 + gridScore * 0.16 + orderScore * 0.22) * 100,
+  );
+
+  if (!orderCorrect) {
+    let orderMessage = `注意 ${symbol} 的笔顺和书写方向`;
+    if (!countCorrect) {
+      orderMessage = `${symbol} 的笔画数量不对，请按示例分笔书写`;
+    } else if (!letterSequenceCorrect || !progressionCorrect) {
+      orderMessage = `${symbol} 要按 ${letters.join(" → ")} 的顺序书写`;
+    } else if (!strokeGeometry.valid) {
+      const wrongLetter = letters[strokeGeometry.wrongLetterIndex] ?? symbol;
+      orderMessage = `${wrongLetter} 的笔顺：${PINYIN_STROKE_TIPS[wrongLetter] ?? "请按示例顺序书写"}`;
+    } else if (!directionCorrect) {
+      const tipLetter = wrongStrokeLetter || letters[0];
+      orderMessage = `${tipLetter} 的笔顺：${PINYIN_STROKE_TIPS[tipLetter] ?? "请按示例顺序书写"}`;
+    }
+    return {
+      status: "almost",
+      score: finalScore,
+      message: `字形正确，但${orderMessage}`,
+      shapeCorrect: true,
+      orderCorrect: false,
+    };
   }
-  if (!letterShapes.valid) {
-    return { status: "incorrect", score, message };
-  }
-  if (!strokeGeometry.valid) {
-    return { status: "incorrect", score, message };
-  }
-  if (rawScore >= 0.43 && shapeScore >= 0.32) {
-    return { status: "almost", score, message };
-  }
-  return { status: "incorrect", score, message };
+  return {
+    status: "correct",
+    score: finalScore,
+    message: "字形和笔顺都正确",
+    shapeCorrect: true,
+    orderCorrect: true,
+  };
 }
 
 function FourLinePad({ symbol, onComplete }: { symbol: string; onComplete: () => void }) {
@@ -569,6 +624,10 @@ function FourLinePad({ symbol, onComplete }: { symbol: string; onComplete: () =>
   const [width, setWidth] = useState(5);
   const [completed, setCompleted] = useState<Set<number>>(new Set());
   const [grades, setGrades] = useState<Record<number, PinyinGrade>>({});
+  const expectedStrokeTotal = [...symbol.normalize("NFC")].reduce(
+    (total, letter) => total + (PINYIN_STROKE_COUNTS[letter] ?? 1),
+    0,
+  );
 
   const point = (event: PointerEvent<HTMLCanvasElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -579,6 +638,7 @@ function FourLinePad({ symbol, onComplete }: { symbol: string; onComplete: () =>
   };
 
   const start = (event: PointerEvent<HTMLCanvasElement>, index: number) => {
+    if (grades[index]) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const next = point(event);
     const timer = validationTimers.current[index];
@@ -645,10 +705,14 @@ function FourLinePad({ symbol, onComplete }: { symbol: string; onComplete: () =>
   const end = (_event: PointerEvent<HTMLCanvasElement>, index: number) => {
     if (drawing.current?.index !== index) return;
     drawing.current = null;
+    const meaningfulStrokeCount = strokesRef.current[index].filter(
+      (stroke) => stroke.points.length === 1 || pathLength(stroke.points) >= 3,
+    ).length;
+    if (meaningfulStrokeCount < expectedStrokeTotal) return;
     const revision = revisionsRef.current[index];
     validationTimers.current[index] = setTimeout(() => {
       void validate(index, revision);
-    }, 800);
+    }, 360);
   };
 
   const resetCell = (index: number) => {
@@ -707,7 +771,7 @@ function FourLinePad({ symbol, onComplete }: { symbol: string; onComplete: () =>
       <header>
         <div>
           <strong>四线三格练习</strong>
-          <span>停笔后自动检查字形、笔顺和占格</span>
+          <span>完整写完后，依次检查字形、笔顺并评分</span>
         </div>
         <button type="button" onClick={reset}>
           <ArrowClockwise /> 重写
@@ -768,9 +832,9 @@ function FourLinePad({ symbol, onComplete }: { symbol: string; onComplete: () =>
               {completed.has(index) && <Check weight="bold" />}
               {grade && (
                 <span className="pinyin-validation-message" aria-live="polite">
-                  {grade.status === "correct"
-                    ? `${grade.message} · ${grade.score}分`
-                    : grade.message}
+                  {grade.score === null
+                    ? grade.message
+                    : `${grade.message} · ${grade.score}分`}
                 </span>
               )}
             </div>

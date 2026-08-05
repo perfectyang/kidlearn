@@ -14,6 +14,22 @@ type RadicalGardenProps = {
   onRequestConsumed: () => void;
 };
 
+function RadicalSymbol({ item }: { item: RadicalItem }) {
+  if (item.id !== "earth") return <>{item.symbol}</>;
+  return (
+    <svg
+      className="earth-radical-symbol"
+      viewBox="0 0 100 100"
+      role="img"
+      aria-label="提土旁"
+    >
+      <path d="M 25 42 Q 49 39 75 43" />
+      <path d="M 50 18 Q 49 47 50 76" />
+      <path d="M 22 81 Q 48 78 79 68" />
+    </svg>
+  );
+}
+
 export function RadicalGarden({
   isMobileLayout,
   requestedRadicalId,
@@ -221,7 +237,7 @@ export function RadicalGarden({
                   {items.map((item) => (
                     <article className="radical-card" key={item.id}>
                       <span className="radical-card-position">{item.position}</span>
-                      <strong>{item.symbol}</strong>
+                      <strong><RadicalSymbol item={item} /></strong>
                       <h3>{item.name}</h3>
                       <p>
                         <SchoolbookPinyin value={item.pinyin} />
@@ -274,14 +290,14 @@ export function RadicalGarden({
                   <span className="floating-card-count">
                     {selectedIndex + 1} / {RADICALS.length}
                   </span>
-                  <div className="floating-card-swipe-hint" role="note">
-                    <span>← 左划下一个</span>
-                    <i aria-hidden="true">·</i>
-                    <span>右划上一个 →</span>
-                  </div>
+                  {/* <div className="floating-card-swipe-hint" role="note"> */}
+                  {/*   <span>← 左划下一个</span> */}
+                  {/*   <i aria-hidden="true">·</i> */}
+                  {/*   <span>右划上一个 →</span> */}
+                  {/* </div> */}
                   <div className="floating-radical-learning">
                     <div className="floating-radical-identity">
-                      <strong>{selected.symbol}</strong>
+                      <strong><RadicalSymbol item={selected} /></strong>
                       <h2>{selected.name}</h2>
                       <p>
                         <SchoolbookPinyin value={selected.pinyin} />

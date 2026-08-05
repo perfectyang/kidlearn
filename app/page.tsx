@@ -34,10 +34,7 @@ import { WritingPractice } from "@/components/WritingPractice";
 import { PinyinGarden } from "@/components/PinyinGarden";
 import { RadicalGarden } from "@/components/RadicalGarden";
 import { SchoolbookPinyin } from "@/components/SchoolbookPinyin";
-import {
-  pinyinAudioUrl,
-  pinyinReadingAudioKey,
-} from "@/lib/pinyin";
+import { pinyinAudioUrl, pinyinReadingAudioKey } from "@/lib/pinyin";
 import {
   MAX_SOURCE_CATEGORY_LENGTH,
   normalizeSourceCategory,
@@ -58,11 +55,7 @@ type PronunciationChoice = {
 
 const EMPTY_STATS: Stats = { total: 0, mastered: 0, due: 0 };
 
-function scheduleIdleTask(
-  callback: () => void,
-  fallbackDelay: number,
-  timeout: number,
-) {
+function scheduleIdleTask(callback: () => void, fallbackDelay: number, timeout: number) {
   if (typeof window.requestIdleCallback === "function") {
     const idleId = window.requestIdleCallback(callback, { timeout });
     return () => window.cancelIdleCallback(idleId);
@@ -116,11 +109,7 @@ function SourceCategoryPicker({
         />
         <datalist id={`${id}-category-list`}>
           {categories.map((category) => (
-            <option
-              key={category.name}
-              value={category.name}
-              label={`${category.count} 个字`}
-            />
+            <option key={category.name} value={category.name} label={`${category.count} 个字`} />
           ))}
         </datalist>
       </div>
@@ -193,9 +182,7 @@ function speak(text: string, rate = 0.9) {
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = "zh-CN";
-  const voice =
-    preferredMandarinVoice ??
-    chooseMandarinVoice(window.speechSynthesis.getVoices());
+  const voice = preferredMandarinVoice ?? chooseMandarinVoice(window.speechSynthesis.getVoices());
   if (voice) {
     utterance.voice = voice;
     utterance.lang = voice.lang;
@@ -249,34 +236,21 @@ export default function Home() {
   const [manualPronunciationChoices, setManualPronunciationChoices] = useState<
     PronunciationChoice[]
   >([]);
-  const [manualPronunciations, setManualPronunciations] = useState<
-    Record<string, string>
-  >({});
-  const [manualPronunciationsLoading, setManualPronunciationsLoading] =
-    useState(false);
-  const [manualCategoryMode, setManualCategoryMode] =
-    useState<CategoryMode>("existing");
+  const [manualPronunciations, setManualPronunciations] = useState<Record<string, string>>({});
+  const [manualPronunciationsLoading, setManualPronunciationsLoading] = useState(false);
+  const [manualCategoryMode, setManualCategoryMode] = useState<CategoryMode>("existing");
   const [manualExistingCategory, setManualExistingCategory] = useState("");
   const [manualNewCategory, setManualNewCategory] = useState("");
   const [manualSaving, setManualSaving] = useState(false);
-  const [scanCategoryMode, setScanCategoryMode] =
-    useState<CategoryMode>("existing");
+  const [scanCategoryMode, setScanCategoryMode] = useState<CategoryMode>("existing");
   const [scanExistingCategory, setScanExistingCategory] = useState("");
   const [scanNewCategory, setScanNewCategory] = useState("");
   const [detailIndex, setDetailIndex] = useState<number | null>(null);
-  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
-    new Set(),
-  );
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
   const [isMobileLayout, setIsMobileLayout] = useState(false);
-  const [strokeReadyCharacter, setStrokeReadyCharacter] = useState<
-    string | null
-  >(null);
-  const [practiceReadyCharacter, setPracticeReadyCharacter] = useState<
-    string | null
-  >(null);
-  const [requestedRadicalId, setRequestedRadicalId] = useState<string | null>(
-    null,
-  );
+  const [strokeReadyCharacter, setStrokeReadyCharacter] = useState<string | null>(null);
+  const [practiceReadyCharacter, setPracticeReadyCharacter] = useState<string | null>(null);
+  const [requestedRadicalId, setRequestedRadicalId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const characterCardRef = useRef<HTMLDivElement>(null);
   const cardDragStartRef = useRef<number | null>(null);
@@ -286,14 +260,11 @@ export default function Home() {
   const cardAnimationRef = useRef<Animation | null>(null);
   const characterAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeDetailCharacter =
-    detailIndex === null ? null : characters[detailIndex]?.character ?? null;
+    detailIndex === null ? null : (characters[detailIndex]?.character ?? null);
   const activeDetailRadical = activeDetailCharacter
     ? radicalForCharacter(activeDetailCharacter)
     : null;
-  const consumeRadicalRequest = useCallback(
-    () => setRequestedRadicalId(null),
-    [],
-  );
+  const consumeRadicalRequest = useCallback(() => setRequestedRadicalId(null), []);
 
   const playCharacterPronunciation = useCallback((item: CharacterRecord) => {
     const audioKey = pinyinReadingAudioKey(item.pinyin);
@@ -308,10 +279,7 @@ export default function Home() {
       () => {
         if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
         const targetDuration = 1.15;
-        audio.playbackRate = Math.min(
-          0.92,
-          Math.max(0.78, audio.duration / targetDuration),
-        );
+        audio.playbackRate = Math.min(0.92, Math.max(0.78, audio.duration / targetDuration));
       },
       { once: true },
     );
@@ -393,9 +361,7 @@ export default function Home() {
     adjacentIndexes.forEach((index) => {
       const character = characters[index]?.character;
       if (character) {
-        void fetch(`/hanzi-data/${encodeURIComponent(character)}.json`).catch(
-          () => undefined,
-        );
+        void fetch(`/hanzi-data/${encodeURIComponent(character)}.json`).catch(() => undefined);
       }
     });
   }, [characters, detailIndex]);
@@ -452,10 +418,7 @@ export default function Home() {
   }, [imageUrl]);
 
   const dueCharacters = useMemo(
-    () =>
-      characters.filter(
-        (item) => new Date(item.nextReviewAt).getTime() <= Date.now(),
-      ),
+    () => characters.filter((item) => new Date(item.nextReviewAt).getTime() <= Date.now()),
     [characters],
   );
 
@@ -493,10 +456,7 @@ export default function Home() {
     });
   }, [groupedCharacters, query]);
 
-  const recognizedCharacters = useMemo(
-    () => extractUniqueCharacters(ocrText),
-    [ocrText],
-  );
+  const recognizedCharacters = useMemo(() => extractUniqueCharacters(ocrText), [ocrText]);
 
   const manualCharacters = useMemo(
     () => extractUniqueCharacters(manualText).slice(0, 80),
@@ -516,11 +476,10 @@ export default function Home() {
     const timeoutId = window.setTimeout(async () => {
       setManualPronunciationsLoading(true);
       try {
-        const response = await fetch(
-          `/api/pronunciations?text=${encodeURIComponent(text)}`,
-          { signal: controller.signal },
-        );
-        const payload = await response.json() as {
+        const response = await fetch(`/api/pronunciations?text=${encodeURIComponent(text)}`, {
+          signal: controller.signal,
+        });
+        const payload = (await response.json()) as {
           choices?: PronunciationChoice[];
         };
         if (!response.ok) throw new Error("读音加载失败");
@@ -552,21 +511,13 @@ export default function Home() {
     };
   }, [manualText]);
   const manualCategory = normalizeSourceCategory(
-    manualCategoryMode === "existing"
-      ? manualExistingCategory
-      : manualNewCategory,
+    manualCategoryMode === "existing" ? manualExistingCategory : manualNewCategory,
   );
   const scanCategory = normalizeSourceCategory(
-    scanCategoryMode === "existing"
-      ? scanExistingCategory
-      : scanNewCategory,
+    scanCategoryMode === "existing" ? scanExistingCategory : scanNewCategory,
   );
 
-  function categorySelectionError(
-    mode: CategoryMode,
-    existingValue: string,
-    newValue: string,
-  ) {
+  function categorySelectionError(mode: CategoryMode, existingValue: string, newValue: string) {
     if (mode === "new" && !normalizeSourceCategory(newValue)) {
       return "请输入新类目的名称。";
     }
@@ -581,16 +532,10 @@ export default function Home() {
     return "";
   }
 
-  function savedCharactersMessage(
-    added: number,
-    skipped: number,
-    category: string,
-  ) {
+  function savedCharactersMessage(added: number, skipped: number, category: string) {
     const categoryName = sourceCategoryLabel(category);
     if (!added) {
-      return skipped
-        ? `这些字已经在识字库里了，已保留原来的归类。`
-        : "没有添加新的汉字。";
+      return skipped ? `这些字已经在识字库里了，已保留原来的归类。` : "没有添加新的汉字。";
     }
     return skipped
       ? `新增 ${added} 个字到“${categoryName}”，另有 ${skipped} 个字已存在并保留原归类。`
@@ -709,9 +654,7 @@ export default function Home() {
       if (!response.ok) throw new Error(payload.message);
       await loadCharacters();
       resetScan(false);
-      setMessage(
-        savedCharactersMessage(payload.added, payload.skipped, scanCategory),
-      );
+      setMessage(savedCharactersMessage(payload.added, payload.skipped, scanCategory));
       setView("library");
     } catch (error) {
       setLoadState("error");
@@ -757,9 +700,7 @@ export default function Home() {
       setManualExistingCategory("");
       setManualNewCategory("");
       setManualOpen(false);
-      setMessage(
-        savedCharactersMessage(payload.added, payload.skipped, manualCategory),
-      );
+      setMessage(savedCharactersMessage(payload.added, payload.skipped, manualCategory));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "手动添加失败。");
     } finally {
@@ -1028,9 +969,7 @@ export default function Home() {
               <h2>今天复习</h2>
               <p>先读一读，再告诉我们是否认识。</p>
             </div>
-            {dueCharacters.length > 0 && (
-              <span>{Math.min(dueCharacters.length, 8)} 个</span>
-            )}
+            {dueCharacters.length > 0 && <span>{Math.min(dueCharacters.length, 8)} 个</span>}
           </div>
 
           {loadState === "loading" && !characters.length ? (
@@ -1080,7 +1019,9 @@ export default function Home() {
                     <SpeakerHigh weight="fill" />
                   </button>
                   <div className="big-character">{item.character}</div>
-                  <p><SchoolbookPinyin value={item.pinyin} /></p>
+                  <p>
+                    <SchoolbookPinyin value={item.pinyin} />
+                  </p>
                   <span className="card-open-affordance review-card-open">
                     <ArrowsOut weight="bold" />
                     打开字卡
@@ -1149,7 +1090,9 @@ export default function Home() {
               type="button"
               onClick={() => inputRef.current?.click()}
             >
-              <span className="camera-icon"><Camera weight="duotone" /></span>
+              <span className="camera-icon">
+                <Camera weight="duotone" />
+              </span>
               <strong>拍照或选择图片</strong>
               <small>支持 JPG、PNG，最大 15MB</small>
             </button>
@@ -1227,10 +1170,7 @@ export default function Home() {
                     <button
                       className="primary-button"
                       type="button"
-                      disabled={
-                        !selected.size ||
-                        (scanCategoryMode === "new" && !scanCategory)
-                      }
+                      disabled={!selected.size || (scanCategoryMode === "new" && !scanCategory)}
                       onClick={() => void saveSelected()}
                     >
                       加入识字库
@@ -1300,8 +1240,8 @@ export default function Home() {
                 {manualCharacters.length ? (
                   <>
                     <span>
-                      将添加 {manualCharacters.length} 个字到
-                      “{sourceCategoryLabel(manualCategory)}”
+                      将添加 {manualCharacters.length} 个字到 “{sourceCategoryLabel(manualCategory)}
+                      ”
                     </span>
                     <strong>{manualCharacters.join("　")}</strong>
                   </>
@@ -1312,9 +1252,7 @@ export default function Home() {
               {manualPronunciationsLoading ? (
                 <p className="pronunciation-loading">正在分析每个字的读音…</p>
               ) : (
-                manualPronunciationChoices.some(
-                  (choice) => choice.options.length > 1,
-                ) && (
+                manualPronunciationChoices.some((choice) => choice.options.length > 1) && (
                   <fieldset className="pronunciation-picker">
                     <legend>确认多音字读音</legend>
                     <p>已按词语语境推荐；如果不符合要学习的读法，可以手动切换。</p>
@@ -1325,10 +1263,7 @@ export default function Home() {
                           <label key={choice.character}>
                             <strong>{choice.character}</strong>
                             <select
-                              value={
-                                manualPronunciations[choice.character]
-                                ?? choice.recommended
-                              }
+                              value={manualPronunciations[choice.character] ?? choice.recommended}
                               onChange={(event) =>
                                 setManualPronunciations((current) => ({
                                   ...current,
@@ -1339,9 +1274,7 @@ export default function Home() {
                               {choice.options.map((reading) => (
                                 <option key={reading} value={reading}>
                                   {reading}
-                                  {reading === choice.recommended
-                                    ? "（语境推荐）"
-                                    : ""}
+                                  {reading === choice.recommended ? "（语境推荐）" : ""}
                                 </option>
                               ))}
                             </select>
@@ -1384,8 +1317,7 @@ export default function Home() {
                     manualSaving ||
                     manualPronunciationsLoading ||
                     !manualCharacters.length ||
-                    manualPronunciationChoices.length
-                      !== manualCharacters.length ||
+                    manualPronunciationChoices.length !== manualCharacters.length ||
                     (manualCategoryMode === "new" && !manualCategory)
                   }
                 >
@@ -1412,7 +1344,9 @@ export default function Home() {
 
           {loadState === "loading" && !characters.length ? (
             <div className="library-grid skeleton-grid">
-              {Array.from({ length: 8 }).map((_, index) => <span key={index} />)}
+              {Array.from({ length: 8 }).map((_, index) => (
+                <span key={index} />
+              ))}
             </div>
           ) : filteredCharacters.length ? (
             <div className="library-categories">
@@ -1469,7 +1403,9 @@ export default function Home() {
                           <SpeakerHigh weight="fill" />
                         </button>
                         <strong>{item.character}</strong>
-                        <p><SchoolbookPinyin value={item.pinyin} /></p>
+                        <p>
+                          <SchoolbookPinyin value={item.pinyin} />
+                        </p>
                         <span className="mastery-label">
                           {item.mastery === "mastered" ? "已掌握" : "学习中"}
                         </span>
@@ -1509,10 +1445,7 @@ export default function Home() {
       {view === "pinyin" && <PinyinGarden speak={speak} />}
 
       {detailIndex !== null && characters[detailIndex] && (
-        <div
-          className="character-overlay"
-          role="presentation"
-        >
+        <div className="character-overlay" role="presentation">
           <section
             className="character-dialog"
             role="dialog"
@@ -1541,25 +1474,21 @@ export default function Home() {
                 <span className="floating-card-count">
                   {detailIndex + 1} / {characters.length}
                 </span>
-                <div className="floating-card-swipe-hint" role="note">
-                  <span>← 左划下一个</span>
-                  <i aria-hidden="true">·</i>
-                  <span>右划上一个 →</span>
-                </div>
+                {/* <div className="floating-card-swipe-hint" role="note"> */}
+                {/*   <span>← 左划下一个</span> */}
+                {/*   <i aria-hidden="true">·</i> */}
+                {/*   <span>右划上一个 →</span> */}
+                {/* </div> */}
                 <div className="floating-card-learning">
                   <div className="floating-card-identity">
                     <strong>{characters[detailIndex].character}</strong>
                     <p>
-                      <SchoolbookPinyin
-                        value={characters[detailIndex].pinyin}
-                      />
+                      <SchoolbookPinyin value={characters[detailIndex].pinyin} />
                     </p>
                     <button
                       className="floating-card-speak"
                       type="button"
-                      onClick={() =>
-                        playCharacterPronunciation(characters[detailIndex])
-                      }
+                      onClick={() => playCharacterPronunciation(characters[detailIndex])}
                     >
                       <SpeakerHigh weight="fill" />
                       点击朗读
@@ -1575,11 +1504,8 @@ export default function Home() {
                       </button>
                     )}
                   </div>
-                  {strokeReadyCharacter ===
-                  characters[detailIndex].character ? (
-                    <StrokeOrder
-                      character={characters[detailIndex].character}
-                    />
+                  {strokeReadyCharacter === characters[detailIndex].character ? (
+                    <StrokeOrder character={characters[detailIndex].character} />
                   ) : (
                     <div
                       className="stroke-order stroke-order-placeholder"
@@ -1593,24 +1519,17 @@ export default function Home() {
                       <div className="stroke-order-content">
                         <div className="stroke-order-live">
                           <div className="stroke-order-canvas">
-                            <strong>
-                              {characters[detailIndex].character}
-                            </strong>
+                            <strong>{characters[detailIndex].character}</strong>
                           </div>
                           <small>田字格预览</small>
                         </div>
-                        <div className="stroke-order-placeholder-copy">
-                          正在准备动态笔顺…
-                        </div>
+                        <div className="stroke-order-placeholder-copy">正在准备动态笔顺…</div>
                       </div>
                     </div>
                   )}
-                  {!isMobileLayout && (
-                    practiceReadyCharacter ===
-                    characters[detailIndex].character ? (
-                      <WritingPractice
-                        character={characters[detailIndex].character}
-                      />
+                  {!isMobileLayout &&
+                    (practiceReadyCharacter === characters[detailIndex].character ? (
+                      <WritingPractice character={characters[detailIndex].character} />
                     ) : (
                       <div
                         className="writing-practice writing-practice-placeholder"
@@ -1619,8 +1538,7 @@ export default function Home() {
                         <strong>书写练习</strong>
                         <span>正在准备练习格…</span>
                       </div>
-                    )
-                  )}
+                    ))}
                 </div>
               </div>
             </div>
@@ -1664,7 +1582,9 @@ export default function Home() {
           className={view === "scan" ? "active scan-nav" : "scan-nav"}
           onClick={() => setView("scan")}
         >
-          <span><Camera weight="bold" /></span>
+          <span>
+            <Camera weight="bold" />
+          </span>
           <em>拍照</em>
         </button>
         <button

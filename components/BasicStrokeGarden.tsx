@@ -66,13 +66,35 @@ function StrokeGrid({
               />
             </mask>
           </defs>
-          <text className="basic-stroke-font-glyph guide" x="50" y="91" textAnchor="middle">{stroke.glyph}</text>
-          <text className="basic-stroke-font-glyph animated-ink" x="50" y="91" textAnchor="middle" mask={`url(#${maskId})`}>{stroke.glyph}</text>
-          <circle className="basic-stroke-start" cx={stroke.points[0].x} cy={stroke.points[0].y} r="3" />
-          <circle className="basic-stroke-end" cx={stroke.points[stroke.points.length - 1].x} cy={stroke.points[stroke.points.length - 1].y} r="2.3" />
+          <text className="basic-stroke-font-glyph guide" x="50" y="91" textAnchor="middle">
+            {stroke.glyph}
+          </text>
+          <text
+            className="basic-stroke-font-glyph animated-ink"
+            x="50"
+            y="91"
+            textAnchor="middle"
+            mask={`url(#${maskId})`}
+          >
+            {stroke.glyph}
+          </text>
+          <circle
+            className="basic-stroke-start"
+            cx={stroke.points[0].x}
+            cy={stroke.points[0].y}
+            r="3"
+          />
+          <circle
+            className="basic-stroke-end"
+            cx={stroke.points[stroke.points.length - 1].x}
+            cy={stroke.points[stroke.points.length - 1].y}
+            r="2.3"
+          />
         </>
       ) : (
-        <text className="basic-stroke-font-glyph" x="50" y="91" textAnchor="middle">{stroke.glyph}</text>
+        <text className="basic-stroke-font-glyph" x="50" y="91" textAnchor="middle">
+          {stroke.glyph}
+        </text>
       )}
     </svg>
   );
@@ -103,12 +125,16 @@ function BasicStrokePractice({ stroke }: { stroke: BasicStrokeItem }) {
 
   function startWriting(index: number, event: ReactPointerEvent<SVGSVGElement>) {
     if (attempts[index]?.grade?.accepted) return;
+    // React clears currentTarget after the pointer callback returns. Read the
+    // SVG bounds now instead of dereferencing the synthetic event later inside
+    // the state updater.
+    const startPoint = pointFromEvent(event);
     activeCellRef.current = index;
     event.currentTarget.setPointerCapture(event.pointerId);
     setFeedback((current) => (current?.index === index ? null : current));
     setAttempts((current) => ({
       ...current,
-      [index]: { points: [pointFromEvent(event)], color: penColor, width: penWidth, grade: null },
+      [index]: { points: [startPoint], color: penColor, width: penWidth, grade: null },
     }));
   }
 
@@ -441,11 +467,11 @@ export function BasicStrokeGarden({ isMobileLayout }: BasicStrokeGardenProps) {
               <span className="floating-card-count">
                 {selectedIndex + 1} / {BASIC_STROKES.length}
               </span>
-              <div className="floating-card-swipe-hint" role="note">
-                <span>← 左划下一个</span>
-                <i aria-hidden="true">·</i>
-                <span>右划上一个 →</span>
-              </div>
+              {/* <div className="floating-card-swipe-hint" role="note"> */}
+              {/*   <span>← 左划下一个</span> */}
+              {/*   <i aria-hidden="true">·</i> */}
+              {/*   <span>右划上一个 →</span> */}
+              {/* </div> */}
               <div className="floating-basic-stroke-learning">
                 <div className="floating-basic-stroke-identity">
                   <p>笔画名称</p>
